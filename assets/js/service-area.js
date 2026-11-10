@@ -12,33 +12,39 @@
 
 		root.setAttribute( 'data-ready', '1' );
 
-		if ( typeof dialog.showModal !== 'function' ) {
-			dialog.setAttribute( 'open', 'open' );
-			open.hidden = true;
-			return;
-		}
-
 		open.addEventListener( 'click', function () {
-			if ( ! dialog.open ) {
-				dialog.showModal();
+			if ( dialog.open ) {
+				return;
 			}
+
+			if ( typeof dialog.showModal === 'function' ) {
+				dialog.showModal();
+				return;
+			}
+
+			dialog.setAttribute( 'open', 'open' );
 		} );
 
 		if ( close ) {
 			close.addEventListener( 'click', function () {
-				dialog.close();
+				hideDialog( dialog );
 			} );
 		}
 
 		dialog.addEventListener( 'click', function ( event ) {
 			if ( event.target === dialog ) {
-				dialog.close();
+				hideDialog( dialog );
 			}
 		} );
+	}
 
-		if ( '1' === root.getAttribute( 'data-open' ) && ! dialog.open ) {
-			dialog.showModal();
+	function hideDialog( dialog ) {
+		if ( typeof dialog.close === 'function' ) {
+			dialog.close();
+			return;
 		}
+
+		dialog.removeAttribute( 'open' );
 	}
 
 	function scan( scope ) {

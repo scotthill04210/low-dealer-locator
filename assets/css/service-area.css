@@ -41,6 +41,10 @@
 	gap: 0.45em;
 }
 
+.low-dl-area-dialog:not([open]) {
+	display: none;
+}
+
 .low-dl-area-dialog {
 	width: min(40rem, calc(100vw - 2rem));
 	max-height: calc(100vh - 2rem);
@@ -130,6 +134,34 @@
 	margin-top: 0.35rem;
 	font: inherit;
 	padding: 0.5em;
+}
+
+.low-dl-area-coords {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem 1rem;
+	margin: 0;
+	padding-top: 1.5rem;
+}
+
+.low-dl-area-coords label {
+	display: block;
+	font-weight: 600;
+}
+
+.low-dl-area-coords input {
+	width: 12em;
+	margin-top: 0.35rem;
+	font: inherit;
+	padding: 0.4em 0.5em;
+}
+
+.low-dl-area-coords .low-dl-area-help {
+	flex-basis: 100%;
+}
+
+.low-dl-area-help a {
+	color: #2271b1;
 }
 
 .low-dl-area-actions {

@@ -111,10 +111,61 @@
 }
 
 .low-dl-locator .low-dl-body {
+	position: relative;
 	display: grid;
 	grid-template-columns: 1fr;
 	gap: 1em;
 	align-items: start;
+}
+
+.low-dl-locator .low-dl-start {
+	margin: 0;
+	padding: 0.25em 0;
+	color: inherit;
+	opacity: 0.85;
+	line-height: 1.45;
+}
+
+.low-dl-locator .low-dl-start[hidden] {
+	display: none !important;
+}
+
+.low-dl-locator .low-dl-loading {
+	position: absolute;
+	inset: 0;
+	z-index: 500;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: color-mix(in srgb, #fff 55%, transparent);
+	pointer-events: all;
+}
+
+.low-dl-locator .low-dl-loading[hidden] {
+	display: none !important;
+}
+
+.low-dl-locator .low-dl-spinner {
+	width: 2.5em;
+	height: 2.5em;
+	border: 0.28em solid color-mix(in srgb, var(--low-dl-marker) 25%, transparent);
+	border-top-color: var(--low-dl-marker);
+	border-radius: 50%;
+	animation: low-dl-spin 0.75s linear infinite;
+}
+
+@keyframes low-dl-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.low-dl-locator .low-dl-spinner {
+		animation: none;
+		border-top-color: var(--low-dl-marker);
+		opacity: 0.85;
+	}
 }
 
 .low-dl-locator .low-dl-map {

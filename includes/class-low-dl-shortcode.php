@@ -27,6 +27,7 @@ class LOW_DL_Shortcode {
 	public function __construct() {
 		add_action( 'init', array( __CLASS__, 'register_shortcode' ) );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'register_assets' ) );
+		add_action( 'template_redirect', array( __CLASS__, 'render_embed_request' ) );
 	}
 
 	/**
@@ -180,16 +181,93 @@ class LOW_DL_Shortcode {
 
 		$html .= '<div class="low-dl-body">';
 		$html .= '<div class="low-dl-results">';
+		$html .= '<p class="low-dl-start">' . esc_html( $i18n['start_hint'] ) . '</p>';
 		$html .= '<h2 aria-live="off"></h2>';
 		$html .= '<ul></ul>';
 		$html .= '</div>';
 		$html .= '<div class="low-dl-map" role="region" aria-label="' . esc_attr( $i18n['map_label'] ) . '"></div>';
+		$html .= '<div class="low-dl-loading" hidden>';
+		$html .= '<div class="low-dl-spinner" role="status" aria-live="polite">';
+		$html .= '<span class="low-dl-sr-only">' . esc_html( $i18n['searching'] ) . '</span>';
+		$html .= '</div>';
+		$html .= '</div>';
 		$html .= '</div>';
 
 		$html .= '<noscript>' . esc_html__( 'The dealer locator needs JavaScript. Please enable it to search for dealers.', 'low-dealer-locator' ) . '</noscript>';
 		$html .= '</div>';
 
 		return $html;
+	}
+
+	/**
+	 * Public address that shows only the locator, for use in an iframe.
+	 *
+	 * @return string
+	 */
+	public static function embed_url() {
+		return add_query_arg( 'low_dl_embed', '1', home_url( '/' ) );
+	}
+
+	/**
+	 * Iframe markup for another site. The height follows the Locator tab.
+	 *
+	 * @return string
+	 */
+	public static function embed_iframe() {
+		$height = self::map_height( LOW_DL_Settings::get_all() ) + 140;
+
+		return '<iframe src="' . esc_url( self::embed_url() ) . '" title="' . esc_attr__( 'Dealer locator', 'low-dealer-locator' ) . '" width="100%" height="' . (int) $height . '" style="border:0;max-width:100%;" loading="lazy" allow="geolocation"></iframe>';
+	}
+
+	/**
+	 * Print a page that is only the locator when ?low_dl_embed=1 is requested.
+	 *
+	 * @return void
+	 */
+	public static function render_embed_request() {
+		if ( is_admin() || wp_doing_ajax() || wp_doing_cron() ) {
+			return;
+		}
+
+		$flag = isset( $_GET['low_dl_embed'] ) ? wp_unslash( $_GET['low_dl_embed'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- public display flag, not a form action.
+
+		if ( ! is_scalar( $flag ) || '1' !== (string) $flag ) {
+			return;
+		}
+
+		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
+			define( 'DONOTCACHEPAGE', true );
+		}
+
+		header_remove( 'X-Frame-Options' );
+
+		header( 'Content-Type: text/html; charset=' . get_bloginfo( 'charset' ) );
+		header( 'Content-Security-Policy: frame-ancestors *' );
+		header( 'X-Robots-Tag: noindex' );
+		header( 'Cache-Control: no-store' );
+
+		self::register_assets();
+		$markup = self::render( array() );
+		$language = get_bloginfo( 'language' );
+
+		if ( ! is_string( $language ) || '' === $language ) {
+			$language = 'en';
+		}
+
+		echo '<!DOCTYPE html>';
+		echo '<html lang="' . esc_attr( $language ) . '">';
+		echo '<head>';
+		echo '<meta charset="' . esc_attr( get_bloginfo( 'charset' ) ) . '" />';
+		echo '<meta name="viewport" content="width=device-width, initial-scale=1" />';
+		echo '<meta name="robots" content="noindex" />';
+		echo '<title>' . esc_html__( 'Dealer locator', 'low-dealer-locator' ) . '</title>';
+		wp_print_styles( array( 'low-dl-leaflet', 'low-dl-locator' ) );
+		echo '<style>html,body{margin:0;padding:0}body{padding:12px;font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#1d2327}</style>';
+		echo '</head><body>';
+		echo $markup; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- render() escapes its own markup.
+		wp_print_scripts( array( 'low-dl-leaflet', 'low-dl-locator' ) );
+		echo '</body></html>';
+		exit;
 	}
 
 	/**
@@ -458,6 +536,7 @@ class LOW_DL_Shortcode {
 			'network_error'       => __( 'We could not complete that search. Please try again.', 'low-dealer-locator' ),
 			'invalid_zip'         => __( 'Please enter a valid 5-digit zip code.', 'low-dealer-locator' ),
 			'empty_input'         => __( 'Please enter a zip code or an address.', 'low-dealer-locator' ),
+			'start_hint'          => __( 'Use the search field to enter a location or the Use my location button to see results from your current location.', 'low-dealer-locator' ),
 			'results_count_one'   => __( '1 dealer', 'low-dealer-locator' ),
 			'results_count_many'  => __( '%d dealers', 'low-dealer-locator' ),
 			'distance_away'       => __( '%s away', 'low-dealer-locator' ),

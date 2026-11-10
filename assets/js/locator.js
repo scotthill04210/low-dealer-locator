@@ -12,6 +12,7 @@
 		network_error: 'We could not complete that search. Please try again.',
 		invalid_zip: 'Please enter a valid 5-digit zip code.',
 		empty_input: 'Please enter a zip code or an address.',
+		start_hint: 'Use the search field to enter a location or the Use my location button to see results from your current location.',
 		results_count_one: '1 dealer',
 		results_count_many: '%d dealers',
 		distance_away: '%s away',
@@ -52,6 +53,8 @@
 		var mapEl = root.querySelector('.low-dl-map');
 		var form = root.querySelector('.low-dl-form');
 		var resultsEl = root.querySelector('.low-dl-results');
+		var startEl = resultsEl ? resultsEl.querySelector('.low-dl-start') : null;
+		var loadingEl = root.querySelector('.low-dl-loading');
 		var headingEl = resultsEl ? resultsEl.querySelector('h1, h2, h3, h4, h5, h6') : null;
 		var listEl = resultsEl ? resultsEl.querySelector('ul') : null;
 		var geoBtn = root.querySelector('.low-dl-geo');
@@ -175,7 +178,7 @@
 					return;
 				}
 
-				showMessage(text('locating'), false);
+				setBusy(true, text('locating'));
 				navigator.geolocation.getCurrentPosition(function (position) {
 					var lat = roundCoord(position.coords.latitude);
 					var lng = roundCoord(position.coords.longitude);
@@ -192,6 +195,7 @@
 						lng: lng
 					});
 				}, function () {
+					setBusy(false);
 					showMessage(text('location_error'), true);
 				}, {
 					enableHighAccuracy: false,
@@ -281,7 +285,7 @@
 			}
 
 			searchController = new window.AbortController();
-			setBusy(true);
+			setBusy(true, text('searching'));
 
 			window.fetch(url, {
 				method: 'GET',
@@ -342,6 +346,7 @@
 			var index;
 
 			resultsShown = true;
+			hideStartHint();
 			fillLocationField(data);
 
 			if (headingEl) {
@@ -636,7 +641,7 @@
 			}
 		}
 
-		function setBusy(busy) {
+		function setBusy(busy, message) {
 			if (submitBtn) {
 				submitBtn.disabled = busy;
 			}
@@ -645,8 +650,25 @@
 				geoBtn.disabled = busy;
 			}
 
+			root.classList.toggle('is-busy', !!busy);
+			root.setAttribute('aria-busy', busy ? 'true' : 'false');
+
+			if (loadingEl) {
+				if (busy) {
+					loadingEl.removeAttribute('hidden');
+				} else {
+					loadingEl.setAttribute('hidden', '');
+				}
+			}
+
 			if (busy) {
-				showMessage(text('searching'), false);
+				showMessage(message || text('searching'), false);
+			}
+		}
+
+		function hideStartHint() {
+			if (startEl) {
+				startEl.setAttribute('hidden', '');
 			}
 		}
 

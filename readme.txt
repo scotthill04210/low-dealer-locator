@@ -3,7 +3,7 @@ Contributors: TODO_FILL_IN
 Tags: dealer locator, store locator, zip code, map, leaflet
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.3.13
+Stable tag: 0.3.14
 License: TODO_FILL_IN
 License URI: TODO_FILL_IN
 
@@ -37,8 +37,10 @@ dealers by distance.
 * Dealer names show characters such as & instead of HTML codes.
 * Place the locator with a shortcode, a block, or a widget.
 * On a dealer, [low_dealer_service_area] shows a Dealer Service Area button to
-  people who can edit that dealer. The button opens radius, states, and zip
-  codes.
+  logged-in people whose role is selected on the General tab. The button opens
+  radius, states, zip codes, and latitude and longitude when this plugin
+  stores the coordinates. The form stays closed until that button is clicked.
+* The Embed tab has iframe code for a page that shows only the locator.
 * Hover a dealer pin to see the dealer name. Click a dealer pin to open that
   dealer's name, address, phone, email, and website. Distance is included
   after a search.
@@ -61,9 +63,9 @@ dealers by distance.
    codes, or any combination. Zip codes can also be imported on the Import tab.
 4. Add the locator with the shortcode `[low_dealer_locator]`, the Dealer
    Locator block, or the Dealer Locator widget.
-5. Optional. Put `[low_dealer_service_area]` in a dealer's content. People who
-   can edit that dealer then get a Dealer Service Area button for the radius,
-   states, and zip codes.
+5. Optional. Put `[low_dealer_service_area]` in a dealer's content. On the
+   General tab, choose the roles that can see the Dealer Service Area button
+   and save the form.
 
 == Frequently Asked Questions ==
 
@@ -193,6 +195,9 @@ zoom, from 1 to 18. Leave either one out, or pass a value outside that range,
 and the locator uses the map height and default zoom from the Locator tab.
 The Dealer Locator block and widget accept the same two values.
 
+The Embed tab under Settings > Dealer Locator has iframe code for another
+website. That page shows only the locator and uses the Locator tab.
+
 `id` is the dealer post ID. `post_id` is accepted as the same attribute.
 Leave both out when the shortcode is in that dealer's content. Another plugin
 can call `do_shortcode()` after this plugin has loaded. The
@@ -202,10 +207,11 @@ can call `do_shortcode()` after this plugin has loaded. The
 = How do I edit a service area on the front end? =
 
 Put `[low_dealer_service_area]` in the content of a dealer. A logged-in person
-who can edit that dealer sees a Dealer Service Area button. The button opens
-the radius, states, and zip codes for that dealer. Save service area stores
-them with the same rules as the Service area box in the dealer editor.
-Visitors who cannot edit the dealer do not see the button.
+whose role is selected under Dealer Service Area on the General tab sees a
+Dealer Service Area button. The button opens the radius, states, zip codes,
+and, when this plugin stores them, latitude and longitude. Save service area
+stores them with the same rules as the dealer editor. Other visitors do not
+see the button.
 
 Another plugin can use `[low_dealer_service_area id="123"]` when the page
 being viewed is not the dealer. Saving returns the editor to the page that
@@ -314,7 +320,36 @@ light use.
 ZCTAs approximate zip codes and do not cover every USPS zip code. A zip that
 is not in the table is looked up through Nominatim.
 
+== Developer hooks ==
+
+A site snippet can change which dealers are returned. These hooks do not add Toolset or membership behavior.
+
+`low_dl_query_args` receives the dealer `WP_Query` arguments and the context (`post_types`, `request`, `source`). It runs immediately before the query. Return an array. Any other return value is discarded.
+
+`low_dl_cache_key` receives the transient name, the context, and the final query arguments. The default name includes `low_dl_cache_version` and a hash of those arguments, so two filtered queries do not share a transient.
+
+`low_dl_dealers` receives the mapped dealer rows, the context, and the final query arguments. It runs before the list is cached. Return an array. Any other return value is discarded.
+
+    add_filter(
+        'low_dl_query_args',
+        static function ( $args ) {
+            $args['post__in'] = array( 123 );
+            return $args;
+        }
+    );
+
+Saving, trashing, or deleting a dealer increments `low_dl_cache_version`. The next request builds a new list.
+
 == Changelog ==
+
+= 0.3.14 =
+* The Dealer Service Area form opens only when its button is clicked, and it stays closed after a save.
+* The form can set latitude and longitude. A saved pair is kept instead of being replaced by an address lookup. Find coordinates links to the free OpenStreetMap search.
+* The General tab chooses which roles can see and save that form.
+* The Geocoding tab can copy coordinates already stored for Physical Location into empty latitude and longitude fields. A street address with no coordinates is skipped.
+* The Embed tab provides iframe code. The public embed page shows only the locator.
+* The locator shows a short starting hint and a spinner while a search or Use my location is working.
+* low_dl_query_args, low_dl_cache_key, and low_dl_dealers can change which dealers are returned. Saving, trashing, or deleting a dealer bumps the dealer-list cache version.
 
 = 0.3.13 =
 * Use my location matches a listed zip, a checked state, or a radius from the visitor's exact location. Uncheck Match zip codes and states on the Locator tab to match only a radius, then the closest dealers.

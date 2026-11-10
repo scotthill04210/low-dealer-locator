@@ -20,9 +20,14 @@ class LOW_DL_REST {
 	const NAMESPACE = 'low-dealer-locator/v1';
 
 	/**
-	 * Transient key for the dealer list.
+	 * Prefix for dealer-list transients. The full key adds the cache version and the query args.
 	 */
 	const CACHE_KEY = 'low_dl_dealers_json';
+
+	/**
+	 * Option that invalidates every dealer-list transient when it changes.
+	 */
+	const CACHE_VERSION_OPTION = 'low_dl_cache_version';
 
 	/**
 	 * Register the route and the cache-clearing hooks.
@@ -132,10 +137,17 @@ class LOW_DL_REST {
 	/**
 	 * JSON response for the dealers collection.
 	 *
+	 * @param WP_REST_Request|null $request Request.
 	 * @return WP_REST_Response
 	 */
-	public function get_dealers_response() {
-		$dealers  = self::get_dealers();
+	public function get_dealers_response( $request = null ) {
+		$dealers  = self::get_dealers(
+			array(
+				'post_types' => (array) LOW_DL_Settings::get_dealer_post_types(),
+				'request'    => ( $request instanceof WP_REST_Request ) ? $request : null,
+				'source'     => 'rest',
+			)
+		);
 		$response = rest_ensure_response(
 			array(
 				'dealers' => $dealers,
@@ -153,45 +165,109 @@ class LOW_DL_REST {
 	}
 
 	/**
-	 * Published dealers that have a service location, from the transient unless a rebuild is forced.
+	 * Published dealers that have a service location.
 	 *
-	 * @param bool $force Skip the transient and rebuild.
+	 * Search, nearest results, and the dealers route all use this method.
+	 * The returned list is cached per final query, so a filtered query does not
+	 * reuse the unfiltered list.
+	 *
+	 * @param array|null $context {
+	 *     Optional. Caller details passed to the dealer filters. Null or any
+	 *     non-array is replaced with the default context before the filters run.
+	 *
+	 *     @type string[]             $post_types Selected dealer post types.
+	 *     @type WP_REST_Request|null $request    REST request, or null.
+	 *     @type string               $source     rest, zip_search, or nearest.
+	 * }
 	 * @return array
 	 */
-	public static function get_dealers( $force = false ) {
-		if ( ! $force ) {
-			$cached = get_transient( self::CACHE_KEY );
-
-			if ( is_array( $cached ) ) {
-				return $cached;
-			}
+	public static function get_dealers( $context = array() ) {
+		if ( ! is_array( $context ) ) {
+			$context = array();
 		}
 
-		$post_types = LOW_DL_Settings::get_dealer_post_types();
+		$context    = self::dealer_context( $context );
+		$post_types = $context['post_types'];
+		$args       = array(
+			'post_type'           => $post_types,
+			'post_status'         => 'publish',
+			'has_password'        => false,
+			'posts_per_page'      => -1,
+			'fields'              => 'ids',
+			'orderby'             => array(
+				'title' => 'ASC',
+				'ID'    => 'ASC',
+			),
+			'order'               => 'ASC',
+			'no_found_rows'       => true,
+			'ignore_sticky_posts' => true,
+			'suppress_filters'    => false,
+		);
 
-		if ( empty( $post_types ) ) {
+		/**
+		 * Filters the WP_Query arguments used to load dealers.
+		 *
+		 * Runs immediately before the query. Return an array. Any other
+		 * return value is ignored and the original arguments are used.
+		 *
+		 * Example: limit the locator to one dealer.
+		 *
+		 *     add_filter(
+		 *         'low_dl_query_args',
+		 *         static function ( $args ) {
+		 *             $args['post__in'] = array( 123 );
+		 *             return $args;
+		 *         }
+		 *     );
+		 *
+		 * @param array $args    WP_Query arguments.
+		 * @param array $context Caller details. Keys: post_types, request, source.
+		 */
+		$filtered_args = apply_filters( 'low_dl_query_args', $args, $context );
+
+		if ( ! is_array( $filtered_args ) ) {
+			$filtered_args = $args;
+		}
+
+		if ( empty( $post_types ) && self::query_args_unchanged( $args, $filtered_args ) ) {
 			return array();
 		}
 
-		$query = new WP_Query(
-			array(
-				'post_type'           => $post_types,
-				'post_status'         => 'publish',
-				'has_password'        => false,
-				'posts_per_page'      => -1,
-				'fields'              => 'ids',
-				'orderby'             => array(
-					'title' => 'ASC',
-					'ID'    => 'ASC',
-				),
-				'order'               => 'ASC',
-				'no_found_rows'       => true,
-				'ignore_sticky_posts' => true,
-				'suppress_filters'    => false,
-			)
-		);
+		$key = self::dealer_cache_key( $filtered_args );
 
-		$ids = is_array( $query->posts ) ? $query->posts : array();
+		/**
+		 * Filters the transient name for this dealer query.
+		 *
+		 * The default key already changes when the filtered query arguments
+		 * change, and when a dealer is saved, trashed, or deleted. Change it
+		 * when the dealer list depends on something other than those arguments.
+		 *
+		 * Example: keep a separate cache for one post__in list.
+		 *
+		 *     add_filter(
+		 *         'low_dl_cache_key',
+		 *         static function ( $key, $context, $args ) {
+		 *             $ids = isset( $args['post__in'] ) ? (array) $args['post__in'] : array();
+		 *             return $key . '_' . md5( implode( ',', $ids ) );
+		 *         },
+		 *         10,
+		 *         3
+		 *     );
+		 *
+		 * @param string $key     Transient name.
+		 * @param array  $context Caller details. Keys: post_types, request, source.
+		 * @param array  $args    Final WP_Query arguments.
+		 */
+		$filtered_key = apply_filters( 'low_dl_cache_key', $key, $context, $filtered_args );
+		$cache_key    = self::usable_cache_key( $filtered_key, $key );
+		$cached       = get_transient( $cache_key );
+
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
+		$query = new WP_Query( $filtered_args );
+		$ids   = is_array( $query->posts ) ? $query->posts : array();
 
 		update_meta_cache( 'post', $ids );
 		_prime_post_caches( $ids, false, false );
@@ -233,10 +309,51 @@ class LOW_DL_REST {
 			$dealers = array();
 		}
 
-		$dealers = array_values( $dealers );
+		$dealers     = array_values( $dealers );
+		$unfiltered  = $dealers;
+
+		/**
+		 * Filters the dealer rows after they are mapped and before they are cached.
+		 *
+		 * Return an array. Any other return value is ignored and the unfiltered
+		 * rows are cached instead.
+		 *
+		 * Example: keep only the dealers whose IDs were requested with post__in.
+		 *
+		 *     add_filter(
+		 *         'low_dl_dealers',
+		 *         static function ( $dealers, $context, $args ) {
+		 *             $ids = isset( $args['post__in'] ) ? array_map( 'intval', (array) $args['post__in'] ) : array();
+		 *             if ( empty( $ids ) ) {
+		 *                 return $dealers;
+		 *             }
+		 *             return array_values(
+		 *                 array_filter(
+		 *                     $dealers,
+		 *                     static function ( $dealer ) use ( $ids ) {
+		 *                         return isset( $dealer['id'] ) && in_array( (int) $dealer['id'], $ids, true );
+		 *                     }
+		 *                 )
+		 *             );
+		 *         },
+		 *         10,
+		 *         3
+		 *     );
+		 *
+		 * @param array $dealers Mapped dealer rows.
+		 * @param array $context Caller details. Keys: post_types, request, source.
+		 * @param array $args    Final WP_Query arguments.
+		 */
+		$filtered_dealers = apply_filters( 'low_dl_dealers', $dealers, $context, $filtered_args );
+
+		if ( ! is_array( $filtered_dealers ) ) {
+			$filtered_dealers = $unfiltered;
+		}
+
+		$dealers = array_values( $filtered_dealers );
 
 		set_transient(
-			self::CACHE_KEY,
+			$cache_key,
 			$dealers,
 			apply_filters( 'low_dl_cache_ttl', 12 * HOUR_IN_SECONDS )
 		);
@@ -279,12 +396,106 @@ class LOW_DL_REST {
 	}
 
 	/**
-	 * Delete the cached dealer list.
+	 * Invalidate every cached dealer list.
+	 *
+	 * The version is part of each transient name, so old lists are left to expire.
 	 *
 	 * @return void
 	 */
 	public static function clear_cache() {
-		delete_transient( self::CACHE_KEY );
+		$version = get_option( self::CACHE_VERSION_OPTION, 1 );
+		$version = is_numeric( $version ) ? (int) $version : 1;
+
+		if ( $version < 1 ) {
+			$version = 1;
+		}
+
+		update_option( self::CACHE_VERSION_OPTION, $version + 1, true );
+	}
+
+	/**
+	 * Context passed to the dealer filters.
+	 *
+	 * @param array $context Partial context.
+	 * @return array{post_types: string[], request: WP_REST_Request|null, source: string}
+	 */
+	private static function dealer_context( array $context ) {
+		$post_types = array();
+
+		if ( isset( $context['post_types'] ) && is_array( $context['post_types'] ) ) {
+			$selected = $context['post_types'];
+		} else {
+			$selected = LOW_DL_Settings::get_dealer_post_types();
+		}
+
+		if ( is_array( $selected ) ) {
+			foreach ( $selected as $post_type ) {
+				if ( is_string( $post_type ) && '' !== $post_type ) {
+					$post_types[] = $post_type;
+				}
+			}
+		}
+
+		$source = 'rest';
+
+		if ( isset( $context['source'] ) && is_string( $context['source'] ) && in_array( $context['source'], array( 'rest', 'zip_search', 'nearest' ), true ) ) {
+			$source = $context['source'];
+		}
+
+		return array(
+			'post_types' => array_values( $post_types ),
+			'request'    => ( isset( $context['request'] ) && $context['request'] instanceof WP_REST_Request ) ? $context['request'] : null,
+			'source'     => $source,
+		);
+	}
+
+	/**
+	 * Whether a filter returned the original query arguments.
+	 *
+	 * @param array $original Original arguments.
+	 * @param array $filtered Filtered arguments.
+	 * @return bool
+	 */
+	private static function query_args_unchanged( array $original, array $filtered ) {
+		return wp_json_encode( $original ) === wp_json_encode( $filtered );
+	}
+
+	/**
+	 * Transient name for one set of query arguments.
+	 *
+	 * @param array $args Final WP_Query arguments.
+	 * @return string
+	 */
+	private static function dealer_cache_key( array $args ) {
+		$version = get_option( self::CACHE_VERSION_OPTION, 1 );
+		$version = is_numeric( $version ) ? (int) $version : 1;
+
+		if ( $version < 1 ) {
+			$version = 1;
+		}
+
+		$encoded = wp_json_encode( $args );
+
+		if ( ! is_string( $encoded ) ) {
+			$encoded = '';
+		}
+
+		return self::CACHE_KEY . '_' . $version . '_' . md5( $encoded );
+	}
+
+	/**
+	 * A transient name WordPress can store, or the fallback.
+	 *
+	 * @param mixed  $key      Proposed name.
+	 * @param string $fallback Name built from the query arguments.
+	 * @return string
+	 */
+	private static function usable_cache_key( $key, $fallback ) {
+		if ( ! is_string( $key ) || '' === $key || strlen( $key ) > 172 ) {
+			return $fallback;
+		}
+
+		return $key;
 	}
 
 	/**
@@ -385,8 +596,12 @@ class LOW_DL_REST {
 	 * @return array|WP_Error
 	 */
 	public static function search( $type, $value, $count = 0 ) {
-		$dealers = self::get_dealers();
 		$type    = (string) $type;
+		$dealers = self::get_dealers(
+			array(
+				'source' => ( 'zip' === $type ) ? 'zip_search' : 'nearest',
+			)
+		);
 		$value   = (string) $value;
 		$zip     = '';
 		$state   = '';

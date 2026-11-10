@@ -55,6 +55,11 @@ class LOW_DL_Geo_Queue {
 	const DISMISS_META = 'low_dl_missing_notice_dismissed';
 
 	/**
+	 * Toolset address field on location records.
+	 */
+	const PHYSICAL_META = 'wpcf-physical-location';
+
+	/**
 	 * Register save, delete, cron, and admin hooks.
 	 */
 	public function __construct() {
@@ -64,6 +69,7 @@ class LOW_DL_Geo_Queue {
 		add_action( 'admin_notices', array( $this, 'render_notices' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_notice_script' ) );
 		add_action( 'admin_post_low_dl_geocode_missing', array( $this, 'handle_backfill' ) );
+		add_action( 'admin_post_low_dl_copy_physical', array( $this, 'handle_physical_copy' ) );
 		add_action( 'wp_ajax_low_dl_dismiss_missing_notice', array( $this, 'dismiss_missing_notice' ) );
 	}
 
@@ -283,6 +289,7 @@ class LOW_DL_Geo_Queue {
 
 		if ( current_user_can( 'manage_options' ) ) {
 			$this->render_queued_notice();
+			$this->render_physical_copy_notice();
 		}
 
 		if ( self::current_user_is_administrator() ) {
@@ -843,5 +850,428 @@ class LOW_DL_Geo_Queue {
 		}
 
 		return __( 'not yet geocoded', 'low-dealer-locator' );
+	}
+
+	/**
+	 * Copy saved Physical Location coordinates into empty plugin coordinates.
+	 *
+	 * @return void
+	 */
+	public function handle_physical_copy() {
+		$nonce = '';
+
+		if ( isset( $_POST['low_dl_physical_nonce'] ) && is_scalar( $_POST['low_dl_physical_nonce'] ) ) {
+			$nonce = (string) wp_unslash( $_POST['low_dl_physical_nonce'] );
+		}
+
+		if ( ! wp_verify_nonce( $nonce, 'low_dl_copy_physical' ) || ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You are not allowed to copy coordinates.', 'low-dealer-locator' ), '', array( 'response' => 403 ) );
+		}
+
+		$copied   = self::copy_physical_coordinates();
+		$redirect = wp_get_referer();
+
+		if ( ! is_string( $redirect ) || '' === $redirect ) {
+			$redirect = admin_url( 'options-general.php?page=' . LOW_DL_Settings::MENU_SLUG . '&tab=geocoding' );
+		}
+
+		wp_safe_redirect( add_query_arg( 'low_dl_coords_copied', $copied, $redirect ) );
+		exit;
+	}
+
+	/**
+	 * Button for the Physical Location coordinate copy.
+	 *
+	 * @return void
+	 */
+	public static function render_physical_copy_form() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+		?>
+		<div class="low-dl-physical-copy">
+			<h2><?php echo esc_html__( 'Physical Location coordinates', 'low-dealer-locator' ); ?></h2>
+			<p class="description">
+				<?php echo esc_html__( 'For a published dealer whose latitude and longitude are empty, copy coordinates saved with the Physical Location field. A value that is only a street address is skipped. Coordinates that are already saved are not changed, and no geocoder request is made.', 'low-dealer-locator' ); ?>
+			</p>
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+				<input type="hidden" name="action" value="low_dl_copy_physical" />
+				<?php wp_nonce_field( 'low_dl_copy_physical', 'low_dl_physical_nonce' ); ?>
+				<?php submit_button( __( 'Copy coordinates from Physical Location', 'low-dealer-locator' ), 'secondary', 'submit', false ); ?>
+			</form>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Result of the Physical Location copy.
+	 *
+	 * @return void
+	 */
+	private function render_physical_copy_notice() {
+		if ( ! isset( $_GET['low_dl_coords_copied'] ) || ! is_scalar( $_GET['low_dl_coords_copied'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
+			return;
+		}
+
+		$count = absint( wp_unslash( (string) $_GET['low_dl_coords_copied'] ) );
+		$text  = sprintf(
+			/* translators: %d: number of dealers whose empty coordinates were filled. */
+			_n(
+				'Copied coordinates for %d dealer. Existing coordinates were left unchanged.',
+				'Copied coordinates for %d dealers. Existing coordinates were left unchanged.',
+				$count,
+				'low-dealer-locator'
+			),
+			$count
+		);
+		?>
+		<div class="notice notice-success">
+			<p><?php echo esc_html( $text ); ?></p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Fill empty plugin coordinates from Physical Location, when coordinates are stored.
+	 *
+	 * @return int Number of dealers updated.
+	 */
+	private static function copy_physical_coordinates() {
+		$post_types = LOW_DL_Settings::get_dealer_post_types();
+
+		if ( empty( $post_types ) ) {
+			return 0;
+		}
+
+		$ids = get_posts(
+			array(
+				'post_type'              => $post_types,
+				'post_status'            => 'publish',
+				'posts_per_page'         => -1,
+				'fields'                 => 'ids',
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => false,
+				'update_post_term_cache' => false,
+				'orderby'                => 'ID',
+				'order'                  => 'ASC',
+			)
+		);
+
+		if ( ! is_array( $ids ) ) {
+			return 0;
+		}
+
+		$queue   = self::get_queue();
+		$changed = false;
+		$copied  = 0;
+		$own     = array();
+
+		foreach ( $ids as $post_id ) {
+			$post_id = (int) $post_id;
+			$post    = get_post( $post_id );
+
+			if ( ! ( $post instanceof WP_Post ) ) {
+				continue;
+			}
+
+			if ( ! isset( $own[ $post->post_type ] ) ) {
+				$own[ $post->post_type ] = LOW_DL_Field_Mapper::is_own( $post->post_type, 'lat' ) && LOW_DL_Field_Mapper::is_own( $post->post_type, 'lng' );
+			}
+
+			if ( ! $own[ $post->post_type ] || ! self::coordinates_are_empty( $post_id ) ) {
+				continue;
+			}
+
+			$pair = self::physical_coordinates( $post_id );
+
+			if ( null === $pair ) {
+				continue;
+			}
+
+			update_post_meta( $post_id, LOW_DL_Field_Mapper::own_key( 'lat' ), self::format_coordinate( $pair['lat'] ) );
+			update_post_meta( $post_id, LOW_DL_Field_Mapper::own_key( 'lng' ), self::format_coordinate( $pair['lng'] ) );
+
+			$hash = self::address_hash( self::get_address( $post_id ) );
+
+			if ( '' !== $hash ) {
+				update_post_meta( $post_id, self::META_HASH, $hash );
+			}
+
+			update_post_meta( $post_id, self::META_STATUS, 'ok' );
+
+			if ( isset( $queue[ $post_id ] ) ) {
+				unset( $queue[ $post_id ] );
+				$changed = true;
+			}
+
+			$copied++;
+		}
+
+		if ( $changed ) {
+			self::save_queue( $queue );
+		}
+
+		if ( $copied > 0 ) {
+			LOW_DL_REST::clear_cache();
+		}
+
+		return $copied;
+	}
+
+	/**
+	 * True when neither plugin coordinate is a stored number.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return bool
+	 */
+	private static function coordinates_are_empty( $post_id ) {
+		$lat = get_post_meta( $post_id, LOW_DL_Field_Mapper::own_key( 'lat' ), true );
+		$lng = get_post_meta( $post_id, LOW_DL_Field_Mapper::own_key( 'lng' ), true );
+
+		return ! self::is_valid_coordinate( $lat, 90 ) && ! self::is_valid_coordinate( $lng, 180 );
+	}
+
+	/**
+	 * Coordinates stored for Physical Location, or null when none are stored.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return array{lat: float, lng: float}|null
+	 */
+	private static function physical_coordinates( $post_id ) {
+		$raw  = get_post_meta( $post_id, self::PHYSICAL_META, true );
+		$pair = self::coordinates_in_value( $raw );
+
+		if ( null !== $pair ) {
+			return $pair;
+		}
+
+		if ( ! is_string( $raw ) ) {
+			return null;
+		}
+
+		return self::coordinates_in_toolset_cache( trim( $raw ) );
+	}
+
+	/**
+	 * Latitude and longitude found inside a field value.
+	 *
+	 * @param mixed $raw Field value.
+	 * @return array{lat: float, lng: float}|null
+	 */
+	private static function coordinates_in_value( $raw ) {
+		if ( is_string( $raw ) ) {
+			$raw = trim( $raw );
+
+			if ( '' === $raw ) {
+				return null;
+			}
+
+			if ( function_exists( 'is_serialized' ) && is_serialized( $raw ) ) {
+				$raw = maybe_unserialize( $raw );
+			} elseif ( isset( $raw[0] ) && '{' === $raw[0] && false !== strpos( $raw, '"' ) ) {
+				$decoded = json_decode( $raw, true );
+
+				if ( is_array( $decoded ) ) {
+					$raw = $decoded;
+				}
+			}
+		}
+
+		if ( is_array( $raw ) ) {
+			return self::coordinates_in_array( $raw );
+		}
+
+		if ( ! is_string( $raw ) ) {
+			return null;
+		}
+
+		if ( 1 !== preg_match( '/^\{\s*([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)\s*\}$/', $raw, $matches )
+			&& 1 !== preg_match( '/^([+-]?\d+(?:\.\d+)?)\s*,\s*([+-]?\d+(?:\.\d+)?)$/', $raw, $matches ) ) {
+			return null;
+		}
+
+		return self::validated_pair( $matches[1], $matches[2] );
+	}
+
+	/**
+	 * Latitude and longitude from the keys an address field may use.
+	 *
+	 * @param array $raw Field value.
+	 * @return array{lat: float, lng: float}|null
+	 */
+	private static function coordinates_in_array( array $raw ) {
+		$lat = null;
+		$lng = null;
+
+		foreach ( array( 'lat', 'latitude' ) as $key ) {
+			if ( isset( $raw[ $key ] ) && is_scalar( $raw[ $key ] ) ) {
+				$lat = $raw[ $key ];
+				break;
+			}
+		}
+
+		foreach ( array( 'lng', 'lon', 'long', 'longitude' ) as $key ) {
+			if ( isset( $raw[ $key ] ) && is_scalar( $raw[ $key ] ) ) {
+				$lng = $raw[ $key ];
+				break;
+			}
+		}
+
+		if ( null === $lat || null === $lng ) {
+			return null;
+		}
+
+		return self::validated_pair( $lat, $lng );
+	}
+
+	/**
+	 * Coordinates Toolset stored for this exact address, when that cache table exists.
+	 *
+	 * @param string $address Address stored in Physical Location.
+	 * @return array{lat: float, lng: float}|null
+	 */
+	private static function coordinates_in_toolset_cache( $address ) {
+		global $wpdb;
+
+		if ( '' === $address || strlen( $address ) > 255 || ! self::toolset_cache_ready() ) {
+			return null;
+		}
+
+		$table = $wpdb->prefix . 'toolset_maps_address_cache';
+		$wpdb->last_error = '';
+		$row              = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT ST_Y(`point`) AS lat, ST_X(`point`) AS lng FROM `' . $table . '` WHERE address_passed = %s LIMIT 1',
+				$address
+			),
+			ARRAY_A
+		);
+
+		if ( ! empty( $wpdb->last_error ) ) {
+			self::toolset_cache_ready( false );
+
+			return null;
+		}
+
+		$pair = self::pair_from_cache_row( $row );
+
+		if ( null !== $pair || ! self::toolset_cache_has_address_column() ) {
+			return $pair;
+		}
+
+		$wpdb->last_error = '';
+		$row              = $wpdb->get_row(
+			$wpdb->prepare(
+				'SELECT ST_Y(`point`) AS lat, ST_X(`point`) AS lng FROM `' . $table . '` WHERE address = %s LIMIT 1',
+				$address
+			),
+			ARRAY_A
+		);
+
+		if ( ! empty( $wpdb->last_error ) ) {
+			self::toolset_cache_ready( false );
+
+			return null;
+		}
+
+		return self::pair_from_cache_row( $row );
+	}
+
+	/**
+	 * Whether the Toolset address cache has the expected columns.
+	 *
+	 * @param bool|null $force False disables the cache for the rest of this request.
+	 * @return bool
+	 */
+	private static function toolset_cache_ready( $force = null ) {
+		static $ready = null;
+
+		if ( false === $force ) {
+			$ready = false;
+
+			return false;
+		}
+
+		if ( null !== $ready ) {
+			return $ready;
+		}
+
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'toolset_maps_address_cache';
+		$ready = false;
+
+		if ( 1 !== preg_match( '/^[A-Za-z0-9_]+$/', $table ) ) {
+			return false;
+		}
+
+		$found = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $wpdb->esc_like( $table ) ) );
+
+		if ( $found !== $table ) {
+			return false;
+		}
+
+		$columns = $wpdb->get_col( 'SHOW COLUMNS FROM `' . $table . '`', 0 );
+
+		if ( ! is_array( $columns ) || ! in_array( 'address_passed', $columns, true ) || ! in_array( 'point', $columns, true ) ) {
+			return false;
+		}
+
+		$ready = true;
+
+		return true;
+	}
+
+	/**
+	 * Whether the cache table also has the formatted address column.
+	 *
+	 * @return bool
+	 */
+	private static function toolset_cache_has_address_column() {
+		static $has = null;
+
+		if ( null !== $has ) {
+			return $has;
+		}
+
+		global $wpdb;
+
+		$table   = $wpdb->prefix . 'toolset_maps_address_cache';
+		$columns = $wpdb->get_col( 'SHOW COLUMNS FROM `' . $table . '`', 0 );
+		$has     = is_array( $columns ) && in_array( 'address', $columns, true );
+
+		return $has;
+	}
+
+	/**
+	 * A cache row using Toolset's axis order: X is longitude and Y is latitude.
+	 *
+	 * @param mixed $row Database row.
+	 * @return array{lat: float, lng: float}|null
+	 */
+	private static function pair_from_cache_row( $row ) {
+		if ( ! is_array( $row ) || ! isset( $row['lat'], $row['lng'] ) ) {
+			return null;
+		}
+
+		return self::validated_pair( $row['lat'], $row['lng'] );
+	}
+
+	/**
+	 * A latitude and longitude inside the valid ranges.
+	 *
+	 * @param mixed $lat Latitude.
+	 * @param mixed $lng Longitude.
+	 * @return array{lat: float, lng: float}|null
+	 */
+	private static function validated_pair( $lat, $lng ) {
+		if ( ! self::is_valid_coordinate( $lat, 90 ) || ! self::is_valid_coordinate( $lng, 180 ) ) {
+			return null;
+		}
+
+		return array(
+			'lat' => (float) $lat,
+			'lng' => (float) $lng,
+		);
 	}
 }

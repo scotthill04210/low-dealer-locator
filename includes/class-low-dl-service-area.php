@@ -90,14 +90,14 @@ class LOW_DL_Service_Area {
 		}
 
 		if ( ! in_array( $post->post_type, LOW_DL_Settings::get_dealer_post_types(), true ) ) {
-			if ( is_user_logged_in() && current_user_can( 'edit_post', $post->ID ) ) {
+			if ( LOW_DL_Settings::user_can_use_service_area() ) {
 				return '<p class="low-dl-area-note">' . esc_html__( 'Dealer Service Area belongs on a dealer. Pass that dealer’s id when another plugin shows this shortcode.', 'low-dealer-locator' ) . '</p>';
 			}
 
 			return '';
 		}
 
-		if ( ! is_user_logged_in() || ! current_user_can( 'edit_post', $post->ID ) ) {
+		if ( ! LOW_DL_Settings::user_can_use_service_area() ) {
 			return '';
 		}
 
@@ -115,12 +115,15 @@ class LOW_DL_Service_Area {
 		$dialog  = 'low-dl-area-dialog-' . $index;
 		$radius_id = 'low-dl-area-radius-' . $index;
 		$zip_id    = 'low-dl-area-zips-' . $index;
+		$lat_id    = 'low-dl-area-lat-' . $index;
+		$lng_id    = 'low-dl-area-lng-' . $index;
 		$title     = self::plain_title( $post );
 		$status    = self::status_for( $post->ID );
+		$coords    = self::coordinate_fields( $post->ID );
 
 		ob_start();
 		?>
-		<div class="low-dl-area"<?php echo $status['open'] ? ' data-open="1"' : ''; ?>>
+		<div class="low-dl-area">
 			<?php if ( '' !== $status['message'] ) : ?>
 				<p class="low-dl-area-status" role="status"><?php echo esc_html( $status['message'] ); ?></p>
 			<?php endif; ?>
@@ -136,6 +139,9 @@ class LOW_DL_Service_Area {
 					);
 					?>
 				</p>
+			<?php endif; ?>
+			<?php if ( '' !== $status['coords'] ) : ?>
+				<p class="low-dl-area-warning" role="status"><?php echo esc_html( $status['coords'] ); ?></p>
 			<?php endif; ?>
 			<button type="button" class="low-dl-area-open" aria-haspopup="dialog" aria-controls="<?php echo esc_attr( $dialog ); ?>">
 				<i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
@@ -245,6 +251,36 @@ class LOW_DL_Service_Area {
 								?>
 							</p>
 						</div>
+						<?php if ( $coords['show'] ) : ?>
+							<div class="low-dl-area-coords">
+								<div>
+									<label for="<?php echo esc_attr( $lat_id ); ?>"><?php echo esc_html__( 'Latitude', 'low-dealer-locator' ); ?></label>
+									<input type="text" id="<?php echo esc_attr( $lat_id ); ?>" name="low_dl_service_lat" value="<?php echo esc_attr( $coords['lat'] ); ?>" inputmode="decimal" />
+								</div>
+								<div>
+									<label for="<?php echo esc_attr( $lng_id ); ?>"><?php echo esc_html__( 'Longitude', 'low-dealer-locator' ); ?></label>
+									<input type="text" id="<?php echo esc_attr( $lng_id ); ?>" name="low_dl_service_lng" value="<?php echo esc_attr( $coords['lng'] ); ?>" inputmode="decimal" />
+								</div>
+								<p class="low-dl-area-help">
+									<?php
+									echo wp_kses(
+										sprintf(
+											/* translators: %s: URL of a free latitude and longitude lookup. */
+											__( 'Optional. Enter both to place this dealer on the map yourself. The address lookup will not replace them. Leave both blank to remove your values. <a href="%s" target="_blank" rel="noopener noreferrer">Find coordinates</a> free on OpenStreetMap.', 'low-dealer-locator' ),
+											esc_url( 'https://nominatim.openstreetmap.org/ui/search.html' )
+										),
+										array(
+											'a' => array(
+												'href'   => array(),
+												'target' => array(),
+												'rel'    => array(),
+											),
+										)
+									);
+									?>
+								</p>
+							</div>
+						<?php endif; ?>
 					</div>
 					<div class="low-dl-area-actions">
 						<button type="submit"><?php echo esc_html__( 'Save service area', 'low-dealer-locator' ); ?></button>
@@ -276,7 +312,7 @@ class LOW_DL_Service_Area {
 
 		$post = get_post( $post_id );
 
-		if ( ! ( $post instanceof WP_Post ) || ! in_array( $post->post_type, LOW_DL_Settings::get_dealer_post_types(), true ) || ! current_user_can( 'edit_post', $post_id ) ) {
+		if ( ! ( $post instanceof WP_Post ) || ! in_array( $post->post_type, LOW_DL_Settings::get_dealer_post_types(), true ) || ! LOW_DL_Settings::user_can_use_service_area() ) {
 			wp_die( esc_html__( 'You are not allowed to edit this dealer.', 'low-dealer-locator' ), '', array( 'response' => 403 ) );
 		}
 
@@ -294,6 +330,19 @@ class LOW_DL_Service_Area {
 			set_transient( self::invalid_key( $post_id ), $invalid, 60 );
 		} else {
 			delete_transient( self::invalid_key( $post_id ) );
+		}
+
+		$lat = isset( $_POST['low_dl_service_lat'] ) ? wp_unslash( $_POST['low_dl_service_lat'] ) : null;
+		$lng = isset( $_POST['low_dl_service_lng'] ) ? wp_unslash( $_POST['low_dl_service_lng'] ) : null;
+
+		if ( null !== $lat || null !== $lng ) {
+			$saved = self::save_coordinates( $post_id, $lat, $lng );
+
+			if ( 'invalid' === $saved ) {
+				set_transient( self::coord_key( $post_id ), '1', 60 );
+			} else {
+				delete_transient( self::coord_key( $post_id ) );
+			}
 		}
 
 		$fallback = get_permalink( $post_id );
@@ -504,19 +553,18 @@ class LOW_DL_Service_Area {
 	 * Saved notice and skipped zip codes for this editor.
 	 *
 	 * @param int $post_id Post ID.
-	 * @return array{open: bool, message: string, invalid: string[]}
+	 * @return array{message: string, invalid: string[], coords: string}
 	 */
 	private static function status_for( $post_id ) {
 		$status = array(
-			'open'    => false,
 			'message' => '',
 			'invalid' => array(),
+			'coords'  => '',
 		);
 
 		$flag = isset( $_GET['low_dl_area'] ) ? wp_unslash( $_GET['low_dl_area'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only status flag after a verified save redirect.
 
 		if ( is_scalar( $flag ) && 'saved' === (string) $flag ) {
-			$status['open']    = true;
 			$status['message'] = __( 'Service area saved.', 'low-dealer-locator' );
 		}
 
@@ -530,10 +578,13 @@ class LOW_DL_Service_Area {
 					$status['invalid'][] = (string) $token;
 				}
 			}
+		}
 
-			if ( ! empty( $status['invalid'] ) ) {
-				$status['open'] = true;
-			}
+		$coords = get_transient( self::coord_key( $post_id ) );
+
+		if ( is_string( $coords ) && '1' === $coords ) {
+			delete_transient( self::coord_key( $post_id ) );
+			$status['coords'] = __( 'Enter both a latitude and a longitude, or leave both blank. Those values were not saved.', 'low-dealer-locator' );
 		}
 
 		return $status;
@@ -547,5 +598,134 @@ class LOW_DL_Service_Area {
 	 */
 	private static function invalid_key( $post_id ) {
 		return 'low_dl_front_zips_' . get_current_user_id() . '_' . (int) $post_id;
+	}
+
+	/**
+	 * Transient key for a rejected coordinate pair.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return string
+	 */
+	private static function coord_key( $post_id ) {
+		return 'low_dl_front_coords_' . get_current_user_id() . '_' . (int) $post_id;
+	}
+
+	/**
+	 * Current latitude and longitude when this form can edit them.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return array{show: bool, lat: string, lng: string}
+	 */
+	private static function coordinate_fields( $post_id ) {
+		$empty = array(
+			'show' => false,
+			'lat'  => '',
+			'lng'  => '',
+		);
+		$post  = get_post( (int) $post_id );
+
+		if ( ! ( $post instanceof WP_Post ) || ! self::coordinates_are_editable( $post->post_type ) ) {
+			return $empty;
+		}
+
+		$lat = get_post_meta( $post->ID, LOW_DL_Field_Mapper::own_key( 'lat' ), true );
+		$lng = get_post_meta( $post->ID, LOW_DL_Field_Mapper::own_key( 'lng' ), true );
+
+		return array(
+			'show' => true,
+			'lat'  => is_scalar( $lat ) ? trim( (string) $lat ) : '',
+			'lng'  => is_scalar( $lng ) ? trim( (string) $lng ) : '',
+		);
+	}
+
+	/**
+	 * Save a dealer-entered coordinate pair, or clear one when both fields are blank.
+	 *
+	 * @param int   $post_id Post ID.
+	 * @param mixed $lat_raw Posted latitude.
+	 * @param mixed $lng_raw Posted longitude.
+	 * @return string saved, cleared, invalid, or skipped.
+	 */
+	private static function save_coordinates( $post_id, $lat_raw, $lng_raw ) {
+		$post = get_post( (int) $post_id );
+
+		if ( ! ( $post instanceof WP_Post ) || ! self::coordinates_are_editable( $post->post_type ) ) {
+			return 'skipped';
+		}
+
+		$lat_text = is_scalar( $lat_raw ) ? trim( (string) $lat_raw ) : '';
+		$lng_text = is_scalar( $lng_raw ) ? trim( (string) $lng_raw ) : '';
+		$lat_key  = LOW_DL_Field_Mapper::own_key( 'lat' );
+		$lng_key  = LOW_DL_Field_Mapper::own_key( 'lng' );
+
+		if ( '' === $lat_text && '' === $lng_text ) {
+			$had_lat = get_post_meta( $post->ID, $lat_key, true );
+			$had_lng = get_post_meta( $post->ID, $lng_key, true );
+			$empty   = static function ( $value ) {
+				return ! is_scalar( $value ) || '' === trim( (string) $value );
+			};
+
+			if ( $empty( $had_lat ) && $empty( $had_lng ) ) {
+				return 'cleared';
+			}
+
+			delete_post_meta( $post->ID, $lat_key );
+			delete_post_meta( $post->ID, $lng_key );
+			delete_post_meta( $post->ID, LOW_DL_Field_Mapper::GEO_MANUAL_KEY );
+			delete_post_meta( $post->ID, LOW_DL_Geo_Queue::META_HASH );
+			delete_post_meta( $post->ID, LOW_DL_Geo_Queue::META_STATUS );
+			LOW_DL_Geo_Queue::enqueue( $post->ID );
+			LOW_DL_REST::clear_cache();
+
+			return 'cleared';
+		}
+
+		$lat = LOW_DL_Field_Mapper::clean_value( $lat_text, 'lat' );
+		$lng = LOW_DL_Field_Mapper::clean_value( $lng_text, 'lng' );
+
+		if ( ( ! is_float( $lat ) && ! is_int( $lat ) ) || ( ! is_float( $lng ) && ! is_int( $lng ) ) ) {
+			return 'invalid';
+		}
+
+		update_post_meta( $post->ID, $lat_key, self::format_coordinate( (float) $lat ) );
+		update_post_meta( $post->ID, $lng_key, self::format_coordinate( (float) $lng ) );
+		update_post_meta( $post->ID, LOW_DL_Field_Mapper::GEO_MANUAL_KEY, '1' );
+
+		$hash = LOW_DL_Geo_Queue::address_hash( LOW_DL_Geo_Queue::get_address( $post->ID ) );
+
+		if ( '' !== $hash ) {
+			update_post_meta( $post->ID, LOW_DL_Geo_Queue::META_HASH, $hash );
+		}
+
+		update_post_meta( $post->ID, LOW_DL_Geo_Queue::META_STATUS, 'ok' );
+		LOW_DL_REST::clear_cache();
+
+		return 'saved';
+	}
+
+	/**
+	 * Latitude and longitude can be edited when both use this plugin's fields.
+	 *
+	 * @param string $post_type Post type slug.
+	 * @return bool
+	 */
+	private static function coordinates_are_editable( $post_type ) {
+		return LOW_DL_Field_Mapper::is_own( $post_type, 'lat' ) && LOW_DL_Field_Mapper::is_own( $post_type, 'lng' );
+	}
+
+	/**
+	 * Plain decimal text for a latitude or longitude.
+	 *
+	 * @param float $number Coordinate.
+	 * @return string
+	 */
+	private static function format_coordinate( $number ) {
+		$formatted = rtrim( rtrim( sprintf( '%.8F', (float) $number ), '0' ), '.' );
+
+		if ( '' === $formatted || '-' === $formatted || '-0' === $formatted ) {
+			return '0';
+		}
+
+		return $formatted;
 	}
 }

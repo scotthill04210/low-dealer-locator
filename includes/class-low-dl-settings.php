@@ -91,7 +91,68 @@ class LOW_DL_Settings {
 			'default_zoom'             => 4,
 			'tile_url'                 => 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
 			'tile_attribution'         => '',
+			'service_area_roles'       => self::default_service_area_roles(),
 		);
+	}
+
+	/**
+	 * Roles that can use the service area form before an administrator chooses.
+	 *
+	 * Administrator and Editor are included, plus any role that can edit other
+	 * people's posts.
+	 *
+	 * @return string[]
+	 */
+	public static function default_service_area_roles() {
+		$chosen = array();
+		$roles  = function_exists( 'wp_roles' ) ? wp_roles() : null;
+
+		if ( $roles instanceof WP_Roles ) {
+			foreach ( $roles->roles as $slug => $data ) {
+				$caps = ( isset( $data['capabilities'] ) && is_array( $data['capabilities'] ) ) ? $data['capabilities'] : array();
+
+				if ( ! empty( $caps['manage_options'] ) || ! empty( $caps['edit_others_posts'] ) ) {
+					$chosen[] = sanitize_key( (string) $slug );
+				}
+			}
+		}
+
+		if ( empty( $chosen ) ) {
+			$chosen = array( 'administrator', 'editor' );
+		}
+
+		return array_values( array_unique( $chosen ) );
+	}
+
+	/**
+	 * Whether the current user has a role allowed to use the service area form.
+	 *
+	 * @return bool
+	 */
+	public static function user_can_use_service_area() {
+		if ( ! is_user_logged_in() ) {
+			return false;
+		}
+
+		$user = wp_get_current_user();
+
+		if ( ! ( $user instanceof WP_User ) ) {
+			return false;
+		}
+
+		$allowed = self::get( 'service_area_roles' );
+
+		if ( ! is_array( $allowed ) || empty( $user->roles ) ) {
+			return false;
+		}
+
+		foreach ( (array) $user->roles as $role ) {
+			if ( is_string( $role ) && in_array( $role, $allowed, true ) ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -155,6 +216,10 @@ class LOW_DL_Settings {
 
 		if ( ! is_array( $settings['field_mappings'] ) ) {
 			$settings['field_mappings'] = array();
+		}
+
+		if ( ! is_array( $settings['service_area_roles'] ) ) {
+			$settings['service_area_roles'] = self::default_service_area_roles();
 		}
 
 		return $settings;
@@ -242,6 +307,7 @@ class LOW_DL_Settings {
 			'mapping'       => __( 'Field Mapping', 'low-dealer-locator' ),
 			'geocoding'     => __( 'Geocoding', 'low-dealer-locator' ),
 			'locator'       => __( 'Locator', 'low-dealer-locator' ),
+			'embed'         => __( 'Embed', 'low-dealer-locator' ),
 			'instructions'  => __( 'Instructions', 'low-dealer-locator' ),
 		);
 	}
@@ -357,6 +423,17 @@ class LOW_DL_Settings {
 		);
 
 		add_settings_field(
+			'low_dl_service_area_roles',
+			__( 'Dealer Service Area', 'low-dealer-locator' ),
+			array( $this, 'render_service_area_roles_field' ),
+			$page,
+			'low_dl_general_section',
+			array(
+				'label_for' => 'low-dl-service-area-roles',
+			)
+		);
+
+		add_settings_field(
 			'low_dl_create_dealer_cpt',
 			__( 'Create a Dealer Locator post type', 'low-dealer-locator' ),
 			array( $this, 'render_create_cpt_field' ),
@@ -405,6 +482,7 @@ class LOW_DL_Settings {
 			$clean['post_types']               = $this->sanitize_post_types( isset( $input['post_types'] ) ? $input['post_types'] : array() );
 			$clean['create_dealer_cpt']        = ( isset( $input['create_dealer_cpt'] ) && is_scalar( $input['create_dealer_cpt'] ) && absint( $input['create_dealer_cpt'] ) > 0 ) ? 1 : 0;
 			$clean['delete_data_on_uninstall'] = ( isset( $input['delete_data_on_uninstall'] ) && is_scalar( $input['delete_data_on_uninstall'] ) && absint( $input['delete_data_on_uninstall'] ) > 0 ) ? 1 : 0;
+			$clean['service_area_roles']       = $this->sanitize_service_area_roles( isset( $input['service_area_roles'] ) ? $input['service_area_roles'] : array() );
 		} elseif ( 'mapping' === $tab ) {
 			$posted                  = ( isset( $input['field_mappings'] ) && is_array( $input['field_mappings'] ) ) ? $input['field_mappings'] : array();
 			$clean['field_mappings'] = LOW_DL_Field_Mapper::sanitize_mappings( $posted );
@@ -846,6 +924,87 @@ class LOW_DL_Settings {
 	}
 
 	/**
+	 * Roles that can see and save the front-end Dealer Service Area form.
+	 *
+	 * @return void
+	 */
+	public function render_service_area_roles_field() {
+		$selected = self::get( 'service_area_roles' );
+		$roles    = function_exists( 'wp_roles' ) ? wp_roles() : null;
+		$names    = ( $roles instanceof WP_Roles ) ? $roles->get_names() : array();
+
+		if ( ! is_array( $selected ) ) {
+			$selected = array();
+		}
+
+		if ( is_array( $names ) ) {
+			asort( $names, SORT_NATURAL | SORT_FLAG_CASE );
+		} else {
+			$names = array();
+		}
+
+		$size = count( $names );
+		if ( $size < 4 ) {
+			$size = 4;
+		} elseif ( $size > 10 ) {
+			$size = 10;
+		}
+		?>
+		<select
+			id="low-dl-service-area-roles"
+			name="<?php echo esc_attr( self::OPTION_KEY ); ?>[service_area_roles][]"
+			multiple="multiple"
+			size="<?php echo esc_attr( (string) $size ); ?>"
+			aria-describedby="low-dl-service-area-roles-help"
+		>
+			<?php foreach ( $names as $slug => $label ) : ?>
+				<option value="<?php echo esc_attr( (string) $slug ); ?>" <?php selected( in_array( (string) $slug, $selected, true ) ); ?>>
+					<?php echo esc_html( translate_user_role( (string) $label ) ); ?>
+				</option>
+			<?php endforeach; ?>
+		</select>
+		<p class="description" id="low-dl-service-area-roles-help">
+			<?php echo esc_html__( 'Logged-in people with a selected role can see the Dealer Service Area button and save the form. Hold Ctrl, or Command on Mac, to select more than one role. Administrator and Editor start selected.', 'low-dealer-locator' ); ?>
+		</p>
+		<?php
+	}
+
+	/**
+	 * Keep posted role slugs that exist on this site.
+	 *
+	 * @param mixed $input Posted role slugs.
+	 * @return string[]
+	 */
+	private function sanitize_service_area_roles( $input ) {
+		$roles = function_exists( 'wp_roles' ) ? wp_roles() : null;
+		$known = ( $roles instanceof WP_Roles ) ? array_keys( $roles->roles ) : array();
+
+		if ( empty( $known ) ) {
+			$existing = self::get( 'service_area_roles' );
+
+			return is_array( $existing ) ? array_values( $existing ) : array();
+		}
+
+		$clean = array();
+
+		if ( is_array( $input ) ) {
+			foreach ( $input as $role ) {
+				if ( ! is_scalar( $role ) ) {
+					continue;
+				}
+
+				$slug = sanitize_key( wp_unslash( (string) $role ) );
+
+				if ( '' !== $slug && in_array( $slug, $known, true ) ) {
+					$clean[] = $slug;
+				}
+			}
+		}
+
+		return array_values( array_unique( $clean ) );
+	}
+
+	/**
 	 * Flag stored for a later stage that registers the dealer post type.
 	 *
 	 * @return void
@@ -915,6 +1074,8 @@ class LOW_DL_Settings {
 			</nav>
 			<?php if ( 'import' === $tab ) : ?>
 				<?php LOW_DL_Zip_Manager::render_import_tab(); ?>
+			<?php elseif ( 'embed' === $tab ) : ?>
+				<?php $this->render_embed(); ?>
 			<?php elseif ( 'instructions' === $tab ) : ?>
 				<?php $this->render_instructions(); ?>
 			<?php elseif ( 'mapping' === $tab && empty( self::get_dealer_post_types() ) ) : ?>
@@ -934,6 +1095,9 @@ class LOW_DL_Settings {
 					<?php endif; ?>
 					<?php submit_button(); ?>
 				</form>
+				<?php if ( 'geocoding' === $tab ) : ?>
+					<?php LOW_DL_Geo_Queue::render_physical_copy_form(); ?>
+				<?php endif; ?>
 			<?php endif; ?>
 		</div>
 		<?php
@@ -1260,6 +1424,31 @@ class LOW_DL_Settings {
 	}
 
 	/**
+	 * Read-only embed code. This tab does not save settings.
+	 *
+	 * @return void
+	 */
+	private function render_embed() {
+		$code = LOW_DL_Shortcode::embed_iframe();
+		?>
+		<div class="low-dl-embed">
+			<p><?php echo esc_html__( 'Copy this code to show the dealer locator on another website. It uses the same map, search, and colors as the Locator tab.', 'low-dealer-locator' ); ?></p>
+			<p>
+				<label for="low-dl-embed-code"><?php echo esc_html__( 'Embed code', 'low-dealer-locator' ); ?></label>
+			</p>
+			<textarea id="low-dl-embed-code" class="large-text code" rows="6" readonly><?php echo esc_textarea( $code ); ?></textarea>
+			<p>
+				<button type="button" class="button" id="low-dl-embed-copy" data-copied="<?php echo esc_attr__( 'Copied', 'low-dealer-locator' ); ?>"><?php echo esc_html__( 'Copy embed code', 'low-dealer-locator' ); ?></button>
+			</p>
+			<p class="description"><?php echo esc_html__( 'The iframe height is the map height plus room for the search field. Use my location works when the other site is https and the browser allows location.', 'low-dealer-locator' ); ?></p>
+			<p>
+				<a href="<?php echo esc_url( LOW_DL_Shortcode::embed_url() ); ?>"><?php echo esc_html__( 'Open the embed page', 'low-dealer-locator' ); ?></a>
+			</p>
+		</div>
+		<?php
+	}
+
+	/**
 	 * Read-only instructions. This tab does not save settings.
 	 *
 	 * @return void
@@ -1387,6 +1576,7 @@ class LOW_DL_Settings {
 			</p>
 			<p><?php echo esc_html__( 'A paid or self-hosted service that accepts the same search URL can be entered in Geocoder URL. The public Nominatim service does not need an API key. Leave API key blank. A later blank key keeps a key that is already saved. Check “Remove the saved key” to clear it.', 'low-dealer-locator' ); ?></p>
 			<p><?php echo esc_html__( 'Saving a dealer queues a lookup from the street, city, state, and ZIP code. When Full address is set to override and has a value, that line is used instead. The queue runs on WP-Cron. If WP-Cron is turned off, a server cron job must request wp-cron.php. On the Dealer Locator settings screen and on dealer list screens, administrators see a notice naming published dealers that still have no coordinates. The notice has a close button. It stays closed until that list of dealers changes.', 'low-dealer-locator' ); ?></p>
+			<p><?php echo esc_html__( 'The Geocoding tab can copy coordinates already stored for the Physical Location field. It fills empty latitude and longitude only. A Physical Location value that is only a street address, with no saved coordinates, is skipped. Coordinates that are already saved are left as they are.', 'low-dealer-locator' ); ?></p>
 
 			<h2 id="low-dl-docs-locator"><?php echo esc_html__( 'Set how the locator behaves', 'low-dealer-locator' ); ?></h2>
 			<p>
@@ -1426,6 +1616,22 @@ class LOW_DL_Settings {
 				<li><code>[low_dealer_locator height="600" zoom="10"]</code></li>
 			</ul>
 			<p><?php echo esc_html__( 'Height is 200 to 1200 pixels. Zoom is 1 to 18. A missing or out-of-range value uses the Locator tab. The Dealer Locator block and the Dealer Locator widget accept the same height and zoom. Leave them blank to use the Locator tab.', 'low-dealer-locator' ); ?></p>
+			<p>
+				<?php
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: URL of the Embed settings tab. */
+						__( 'To place the same map on another website, copy the iframe from the <a href="%s">Embed</a> tab.', 'low-dealer-locator' ),
+						esc_url( $this->get_tab_url( 'embed' ) )
+					),
+					array(
+						'a' => array(
+							'href' => array(),
+						),
+					)
+				);
+				?>
+			</p>
 
 			<h2 id="low-dl-docs-service-area"><?php echo esc_html__( 'Edit a service area on the front end', 'low-dealer-locator' ); ?></h2>
 			<p><?php echo esc_html__( 'Put this shortcode in the content of a dealer:', 'low-dealer-locator' ); ?></p>
@@ -1433,7 +1639,7 @@ class LOW_DL_Settings {
 				<li><code>[low_dealer_service_area]</code></li>
 				<li><code>[low_dealer_service_area id="123"]</code></li>
 			</ul>
-			<p><?php echo esc_html__( 'A logged-in person who can edit that dealer sees a Dealer Service Area button. The button opens the radius, states, and zip codes for that dealer. Save service area stores them with the same rules as the Service area box in the dealer editor. Visitors who cannot edit the dealer do not see the button.', 'low-dealer-locator' ); ?></p>
+			<p><?php echo esc_html__( 'A logged-in person with a role selected under Dealer Service Area on the General tab sees a Dealer Service Area button. The button opens the radius, states, zip codes, and, when this plugin stores them, latitude and longitude. Save service area stores them with the same rules as the dealer editor. Other visitors do not see the button.', 'low-dealer-locator' ); ?></p>
 			<p><?php echo esc_html__( 'Another plugin can show the same shortcode. Pass id (or post_id) when the page being viewed is not the dealer. do_shortcode() works after this plugin has loaded. After saving, the editor returns to the page that showed the form. The low_dl_service_area_post_id filter can supply the dealer id, and low_dl_service_area_return_url can supply the return page.', 'low-dealer-locator' ); ?></p>
 
 			<h2 id="low-dl-docs-visitor"><?php echo esc_html__( 'What a visitor sees', 'low-dealer-locator' ); ?></h2>

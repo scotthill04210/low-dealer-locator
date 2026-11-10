@@ -234,4 +234,41 @@
 			body: body
 		} );
 	} );
+
+	document.addEventListener( 'DOMContentLoaded', function () {
+		var button = document.getElementById( 'low-dl-embed-copy' );
+		var field = document.getElementById( 'low-dl-embed-code' );
+
+		if ( ! button || ! field ) {
+			return;
+		}
+
+		var label = button.textContent;
+
+		button.addEventListener( 'click', function () {
+			var text = field.value;
+
+			var done = function () {
+				button.textContent = button.getAttribute( 'data-copied' ) || 'Copied';
+				window.setTimeout( function () {
+					button.textContent = label;
+				}, 2000 );
+			};
+
+			if ( navigator.clipboard && window.isSecureContext ) {
+				navigator.clipboard.writeText( text ).then( done ).catch( function () {
+					field.focus();
+					field.select();
+					document.execCommand( 'copy' );
+					done();
+				} );
+				return;
+			}
+
+			field.focus();
+			field.select();
+			document.execCommand( 'copy' );
+			done();
+		} );
+	} );
 }() );

@@ -2,6 +2,12 @@
 	margin-bottom: 16px;
 }
 
+.low-dl-embed textarea {
+	width: 100%;
+	max-width: 46rem;
+	margin: 0 0 8px;
+}
+
 .low-dl-post-type-filter {
 	margin-left: 6px;
 	max-width: 280px;
@@ -23,6 +29,14 @@
 
 .low-dl-post-type-list code {
 	margin-left: 6px;
+}
+
+#low-dl-service-area-roles {
+	min-width: 16rem;
+}
+
+.low-dl-physical-copy {
+	margin-top: 1.5rem;
 }
 
 #low-dl-marker-image-preview {
