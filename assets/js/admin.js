@@ -236,39 +236,49 @@
 	} );
 
 	document.addEventListener( 'DOMContentLoaded', function () {
-		var button = document.getElementById( 'low-dl-embed-copy' );
-		var field = document.getElementById( 'low-dl-embed-code' );
+		var pairs = [
+			[ 'low-dl-embed-copy', 'low-dl-embed-code' ],
+			[ 'low-dl-embed-inline-copy', 'low-dl-embed-inline-code' ]
+		];
+		var index;
 
-		if ( ! button || ! field ) {
-			return;
+		function bindCopy( button, field ) {
+			var label = button.textContent;
+
+			button.addEventListener( 'click', function () {
+				var text = field.value;
+
+				var done = function () {
+					button.textContent = button.getAttribute( 'data-copied' ) || 'Copied';
+					window.setTimeout( function () {
+						button.textContent = label;
+					}, 2000 );
+				};
+
+				if ( navigator.clipboard && window.isSecureContext ) {
+					navigator.clipboard.writeText( text ).then( done ).catch( function () {
+						field.focus();
+						field.select();
+						document.execCommand( 'copy' );
+						done();
+					} );
+					return;
+				}
+
+				field.focus();
+				field.select();
+				document.execCommand( 'copy' );
+				done();
+			} );
 		}
 
-		var label = button.textContent;
+		for ( index = 0; index < pairs.length; index++ ) {
+			var button = document.getElementById( pairs[ index ][ 0 ] );
+			var field = document.getElementById( pairs[ index ][ 1 ] );
 
-		button.addEventListener( 'click', function () {
-			var text = field.value;
-
-			var done = function () {
-				button.textContent = button.getAttribute( 'data-copied' ) || 'Copied';
-				window.setTimeout( function () {
-					button.textContent = label;
-				}, 2000 );
-			};
-
-			if ( navigator.clipboard && window.isSecureContext ) {
-				navigator.clipboard.writeText( text ).then( done ).catch( function () {
-					field.focus();
-					field.select();
-					document.execCommand( 'copy' );
-					done();
-				} );
-				return;
+			if ( button && field ) {
+				bindCopy( button, field );
 			}
-
-			field.focus();
-			field.select();
-			document.execCommand( 'copy' );
-			done();
-		} );
+		}
 	} );
 }() );

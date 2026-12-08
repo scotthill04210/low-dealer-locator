@@ -3,7 +3,7 @@ Contributors: TODO_FILL_IN
 Tags: dealer locator, store locator, zip code, map, leaflet
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.3.14
+Stable tag: 0.3.15
 License: TODO_FILL_IN
 License URI: TODO_FILL_IN
 
@@ -40,7 +40,7 @@ dealers by distance.
   logged-in people whose role is selected on the General tab. The button opens
   radius, states, zip codes, and latitude and longitude when this plugin
   stores the coordinates. The form stays closed until that button is clicked.
-* The Embed tab has iframe code for a page that shows only the locator.
+* The Embed tab has code for another website. A script on this site adds the locator. The frame starts at a height based on the page width, then matches the locator after it loads.
 * Hover a dealer pin to see the dealer name. Click a dealer pin to open that
   dealer's name, address, phone, email, and website. Distance is included
   after a search.
@@ -195,8 +195,11 @@ zoom, from 1 to 18. Leave either one out, or pass a value outside that range,
 and the locator uses the map height and default zoom from the Locator tab.
 The Dealer Locator block and widget accept the same two values.
 
-The Embed tab under Settings > Dealer Locator has iframe code for another
-website. That page shows only the locator and uses the Locator tab.
+The Embed tab under Settings > Dealer Locator has code to paste on another
+website. A script on this site adds the locator. That page shows only the
+locator and uses the Locator tab. The frame starts at a height based on the
+page width, then matches the locator after it loads. An inline copy is
+included for sites that cannot load that script.
 
 `id` is the dealer post ID. `post_id` is accepted as the same attribute.
 Leave both out when the shortcode is in that dealer's content. Another plugin
@@ -341,6 +344,9 @@ A site snippet can change which dealers are returned. These hooks do not add Too
 Saving, trashing, or deleting a dealer increments `low_dl_cache_version`. The next request builds a new list.
 
 == Changelog ==
+
+= 0.3.15 =
+* The Embed tab copies a script from this site that adds the locator iframe. The frame starts at a height based on the page width, then matches the locator after it loads. An inline copy is included for sites that cannot load that script.
 
 = 0.3.14 =
 * The Dealer Service Area form opens only when its button is clicked, and it stays closed after a save.

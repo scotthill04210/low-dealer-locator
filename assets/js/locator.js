@@ -26,6 +26,49 @@
 		searched_location: 'Searched location'
 	};
 
+	var lastEmbedHeight = 0;
+
+	function postEmbedHeight(root) {
+		if (window.parent === window || !root) {
+			return;
+		}
+
+		var box = root.getBoundingClientRect();
+		var height = box ? box.height : 0;
+
+		if (!isFinite(height) || height < 1 || Math.abs(height - lastEmbedHeight) <= 1) {
+			return;
+		}
+
+		lastEmbedHeight = height;
+
+		window.parent.postMessage({
+			type: 'low-dl-height',
+			height: Math.round(height)
+		}, '*');
+	}
+
+	function watchEmbedHeight(root) {
+		if (window.parent === window || !root) {
+			return;
+		}
+
+		function send() {
+			postEmbedHeight(root);
+		}
+
+		send();
+
+		if (window.ResizeObserver) {
+			new window.ResizeObserver(send).observe(root);
+			window.addEventListener('load', send);
+			return;
+		}
+
+		window.addEventListener('resize', send);
+		window.addEventListener('load', send);
+	}
+
 	function boot() {
 		var nodes = document.querySelectorAll('.low-dl-locator');
 		var index;
@@ -139,6 +182,7 @@
 		var locationQuery = '';
 
 		map.invalidateSize();
+		watchEmbedHeight(root);
 
 		loadDealers();
 
