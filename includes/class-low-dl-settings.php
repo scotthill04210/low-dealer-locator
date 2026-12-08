@@ -1429,8 +1429,7 @@ class LOW_DL_Settings {
 	 * @return void
 	 */
 	private function render_embed() {
-		$code   = LOW_DL_Shortcode::embed_code();
-		$inline = LOW_DL_Shortcode::embed_code_inline();
+		$code = LOW_DL_Shortcode::embed_code();
 		?>
 		<div class="low-dl-embed-panel">
 			<p><?php echo esc_html__( 'Copy this code to show the dealer locator on another website. It uses the same map, search, and colors as the Locator tab.', 'low-dealer-locator' ); ?></p>
@@ -1439,18 +1438,12 @@ class LOW_DL_Settings {
 			</p>
 			<textarea id="low-dl-embed-code" class="large-text code" rows="4" readonly><?php echo esc_textarea( $code ); ?></textarea>
 			<p>
-				<button type="button" class="button low-dl-embed-copy" id="low-dl-embed-copy" data-copied="<?php echo esc_attr__( 'Copied', 'low-dealer-locator' ); ?>"><?php echo esc_html__( 'Copy embed code', 'low-dealer-locator' ); ?></button>
+				<button type="button" class="button" id="low-dl-embed-copy" data-copied="<?php echo esc_attr__( 'Copied', 'low-dealer-locator' ); ?>"><?php echo esc_html__( 'Copy embed code', 'low-dealer-locator' ); ?></button>
 			</p>
-			<p class="description"><?php echo esc_html__( 'Paste this on the other website. The script loads from this site and adds the locator. The frame starts at a height based on the page width, then matches the locator after it loads. Use my location works when the other site is https and the browser allows location.', 'low-dealer-locator' ); ?></p>
+			<p class="description"><?php echo esc_html__( 'Paste this on the other website. The script is a static file on this site. The frame starts at a height based on the page width, then matches the locator after it loads. Use my location works when the other site is https and the browser allows location.', 'low-dealer-locator' ); ?></p>
 			<p>
-				<label for="low-dl-embed-inline-code"><?php echo esc_html__( 'Inline embed code', 'low-dealer-locator' ); ?></label>
-			</p>
-			<textarea id="low-dl-embed-inline-code" class="large-text code" rows="8" readonly><?php echo esc_textarea( $inline ); ?></textarea>
-			<p>
-				<button type="button" class="button low-dl-embed-copy" id="low-dl-embed-inline-copy" data-copied="<?php echo esc_attr__( 'Copied', 'low-dealer-locator' ); ?>"><?php echo esc_html__( 'Copy inline embed code', 'low-dealer-locator' ); ?></button>
-			</p>
-			<p class="description"><?php echo esc_html__( 'Use the inline code when the other site cannot load a script from this website, including some WordPress pages that rewrite pasted JavaScript.', 'low-dealer-locator' ); ?></p>
-			<p>
+				<a href="<?php echo esc_url( LOW_DL_Shortcode::embed_script_url() ); ?>"><?php echo esc_html__( 'Open the embed script', 'low-dealer-locator' ); ?></a>
+				<span aria-hidden="true"> · </span>
 				<a href="<?php echo esc_url( LOW_DL_Shortcode::embed_url() ); ?>"><?php echo esc_html__( 'Open the embed page', 'low-dealer-locator' ); ?></a>
 			</p>
 		</div>

@@ -1,0 +1,7 @@
+<IfModule mod_headers.c>
+	<Files "embed.js">
+		Header set Cache-Control "public, max-age=3600, stale-while-revalidate=86400"
+		Header set X-Content-Type-Options "nosniff"
+	</Files>
+</IfModule>
+AddType application/javascript js

@@ -27,7 +27,6 @@ class LOW_DL_Shortcode {
 	public function __construct() {
 		add_action( 'init', array( __CLASS__, 'register_shortcode' ) );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'register_assets' ) );
-		add_action( 'template_redirect', array( __CLASS__, 'render_embed_script' ), 0 );
 		add_action( 'template_redirect', array( __CLASS__, 'render_embed_request' ) );
 	}
 
@@ -210,159 +209,21 @@ class LOW_DL_Shortcode {
 	}
 
 	/**
-	 * Public address of the embed loader script.
+	 * Public address of the static embed loader.
 	 *
 	 * @return string
 	 */
 	public static function embed_script_url() {
-		return add_query_arg(
-			array(
-				'low_dl_embed_js' => '1',
-				'ver'             => LOW_DL_VERSION,
-			),
-			home_url( '/' )
-		);
-	}
-
-	/**
-	 * Path to the embed loader file.
-	 *
-	 * @return string
-	 */
-	private static function embed_script_path() {
-		return LOW_DL_PATH . 'assets/js/embed.js';
-	}
-
-	/**
-	 * Embed loader source with this site's iframe address filled in.
-	 *
-	 * @return string
-	 */
-	public static function embed_script_source() {
-		$path = self::embed_script_path();
-
-		if ( ! is_readable( $path ) ) {
-			return '';
-		}
-
-		$js = file_get_contents( $path );
-
-		if ( ! is_string( $js ) || '' === $js ) {
-			return '';
-		}
-
-		$url   = wp_json_encode( self::embed_url() );
-		$title = wp_json_encode( __( 'Dealer locator', 'low-dealer-locator' ) );
-
-		if ( ! is_string( $url ) ) {
-			$url = '""';
-		}
-
-		if ( ! is_string( $title ) ) {
-			$title = '"Dealer locator"';
-		}
-
-		$js = str_replace( 'IFRAME_SRC = \'\'', 'IFRAME_SRC = ' . $url, $js );
-		$js = str_replace( 'IFRAME_TITLE = \'Dealer locator\'', 'IFRAME_TITLE = ' . $title, $js );
-
-		return $js;
+		return LOW_DL_URL . 'assets/embed.js';
 	}
 
 	/**
 	 * Snippet another site pastes to show the locator.
 	 *
-	 * The script file on this site adds the iframe. The mount has a min-height
-	 * until that script estimates a height or the locator reports its own.
-	 *
 	 * @return string
 	 */
 	public static function embed_code() {
 		return '<div class="low-dl-embed" style="width:100%;min-height:560px"></div>' . "\n" . '<script async src="' . esc_url( self::embed_script_url() ) . '"></script>';
-	}
-
-	/**
-	 * Inline snippet that avoids characters WordPress content filters rewrite.
-	 *
-	 * @return string
-	 */
-	public static function embed_code_inline() {
-		$js = self::embed_script_source();
-
-		if ( '' === $js ) {
-			return self::embed_code();
-		}
-
-		return '<div class="low-dl-embed" style="width:100%;min-height:560px"></div>' . "\n" . '<script>' . $js . '</script>';
-	}
-
-	/**
-	 * Whether this request is for /embed.js.
-	 *
-	 * @return bool
-	 */
-	private static function is_embed_script_request() {
-		$flag = isset( $_GET['low_dl_embed_js'] ) ? wp_unslash( $_GET['low_dl_embed_js'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- public script flag, not a form action.
-
-		if ( is_scalar( $flag ) && '1' === (string) $flag ) {
-			return true;
-		}
-
-		$uri = isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : '';
-
-		if ( ! is_string( $uri ) || '' === $uri ) {
-			return false;
-		}
-
-		$path     = wp_parse_url( $uri, PHP_URL_PATH );
-		$expected = wp_parse_url( home_url( '/embed.js' ), PHP_URL_PATH );
-
-		if ( ! is_string( $path ) || ! is_string( $expected ) ) {
-			return false;
-		}
-
-		return untrailingslashit( $path ) === untrailingslashit( $expected );
-	}
-
-	/**
-	 * Print the embed loader when /embed.js is requested.
-	 *
-	 * @return void
-	 */
-	public static function render_embed_script() {
-		if ( is_admin() || wp_doing_ajax() || wp_doing_cron() ) {
-			return;
-		}
-
-		if ( ! self::is_embed_script_request() ) {
-			return;
-		}
-
-		$js = self::embed_script_source();
-
-		if ( '' === $js ) {
-			status_header( 404 );
-			exit;
-		}
-
-		$path  = self::embed_script_path();
-		$mtime = is_readable( $path ) ? (int) filemtime( $path ) : 0;
-
-		if ( ! defined( 'DONOTCACHEPAGE' ) ) {
-			define( 'DONOTCACHEPAGE', true );
-		}
-
-		header_remove( 'Pragma' );
-		header_remove( 'Expires' );
-		header_remove( 'Cache-Control' );
-
-		header( 'Content-Type: application/javascript; charset=UTF-8' );
-		header( 'X-Content-Type-Options: nosniff' );
-		header( 'X-Robots-Tag: noindex' );
-		header( 'Cache-Control: public, max-age=86400' );
-		header( 'ETag: "' . LOW_DL_VERSION . '-' . (string) $mtime . '"' );
-
-		echo $js; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- JavaScript source, not HTML.
-		exit;
 	}
 
 	/**
