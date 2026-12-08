@@ -262,8 +262,8 @@ class LOW_DL_Shortcode {
 			$title = '"Dealer locator"';
 		}
 
-		$js = str_replace( 'var IFRAME_SRC = \'\';', 'var IFRAME_SRC = ' . $url . ';', $js );
-		$js = str_replace( 'var IFRAME_TITLE = \'Dealer locator\';', 'var IFRAME_TITLE = ' . $title . ';', $js );
+		$js = str_replace( 'IFRAME_SRC = \'\'', 'IFRAME_SRC = ' . $url, $js );
+		$js = str_replace( 'IFRAME_TITLE = \'Dealer locator\'', 'IFRAME_TITLE = ' . $title, $js );
 
 		return $js;
 	}
