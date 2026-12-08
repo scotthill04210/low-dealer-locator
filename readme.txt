@@ -3,7 +3,7 @@ Contributors: TODO_FILL_IN
 Tags: dealer locator, store locator, zip code, map, leaflet
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.3.18
+Stable tag: 0.3.19
 License: TODO_FILL_IN
 License URI: TODO_FILL_IN
 
@@ -357,6 +357,9 @@ compatible. A breaking change is published as embed.v2.js, and embed.js is
 left alone.
 
 == Changelog ==
+
+= 0.3.19 =
+* Copy coordinates from Physical Location reads the same latitude and longitude Toolset shows in the editor.
 
 = 0.3.18 =
 * The public dealers JSON includes only dealers with map coordinates. The Geocoding tab lists published dealers that are missing latitude and longitude, and shows the geocoding queue size, next run, and last run.

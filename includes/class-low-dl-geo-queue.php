@@ -65,6 +65,11 @@ class LOW_DL_Geo_Queue {
 	const PHYSICAL_META = 'wpcf-physical-location';
 
 	/**
+	 * Types slug for Physical Location, without the wpcf- prefix.
+	 */
+	const PHYSICAL_FIELD_SLUG = 'physical-location';
+
+	/**
 	 * Register save, delete, cron, and admin hooks.
 	 */
 	public function __construct() {
@@ -1277,7 +1282,7 @@ class LOW_DL_Geo_Queue {
 		<div class="low-dl-physical-copy">
 			<h2><?php echo esc_html__( 'Physical Location coordinates', 'low-dealer-locator' ); ?></h2>
 			<p class="description">
-				<?php echo esc_html__( 'For a published dealer whose latitude and longitude are empty, copy coordinates saved with the Physical Location field. A value that is only a street address is skipped. Coordinates that are already saved are not changed, and no geocoder request is made.', 'low-dealer-locator' ); ?>
+				<?php echo esc_html__( 'For a published dealer whose latitude and longitude are empty, copy coordinates Toolset stores for Physical Location. That includes a dragged pin, Toolset\'s maps cache, and the latitude and longitude the editor shows. A Physical Location with no coordinates is skipped. Coordinates that are already saved are not changed, and Nominatim is not called.', 'low-dealer-locator' ); ?>
 			</p>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 				<input type="hidden" name="action" value="low_dl_copy_physical" />
@@ -1430,11 +1435,69 @@ class LOW_DL_Geo_Queue {
 			return $pair;
 		}
 
+		$pair = self::types_coordinates( $post_id );
+
+		if ( null !== $pair ) {
+			return $pair;
+		}
+
 		if ( ! is_string( $raw ) ) {
 			return null;
 		}
 
-		return self::coordinates_in_toolset_cache( trim( $raw ) );
+		$raw = trim( $raw );
+
+		if ( '' === $raw ) {
+			return null;
+		}
+
+		return self::coordinates_in_toolset_cache( $raw );
+	}
+
+	/**
+	 * Coordinates Toolset reports for Physical Location on this post.
+	 *
+	 * Uses the Types API so the values match the editor's latitude and longitude.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return array{lat: float, lng: float}|null
+	 */
+	private static function types_coordinates( $post_id ) {
+		if ( ! function_exists( 'types_render_field' ) ) {
+			return null;
+		}
+
+		$post_id = (int) $post_id;
+
+		if ( $post_id <= 0 ) {
+			return null;
+		}
+
+		$value = types_render_field(
+			self::PHYSICAL_FIELD_SLUG,
+			array(
+				'item'   => $post_id,
+				'format' => 'FIELD_LATITUDE,FIELD_LONGITUDE',
+			)
+		);
+
+		if ( ! is_scalar( $value ) ) {
+			return null;
+		}
+
+		$value = trim( (string) $value );
+
+		if ( '' === $value ) {
+			return null;
+		}
+
+		$parts = preg_split( '/\s*,\s*/', $value );
+
+		if ( ! is_array( $parts ) || count( $parts ) < 2 ) {
+			return null;
+		}
+
+		return self::validated_pair( $parts[0], $parts[1] );
 	}
 
 	/**
