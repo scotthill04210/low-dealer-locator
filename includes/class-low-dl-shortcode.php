@@ -215,7 +215,13 @@ class LOW_DL_Shortcode {
 	 * @return string
 	 */
 	public static function embed_script_url() {
-		return add_query_arg( 'ver', LOW_DL_VERSION, home_url( '/embed.js' ) );
+		return add_query_arg(
+			array(
+				'low_dl_embed_js' => '1',
+				'ver'             => LOW_DL_VERSION,
+			),
+			home_url( '/' )
+		);
 	}
 
 	/**
