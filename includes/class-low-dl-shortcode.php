@@ -214,7 +214,7 @@ class LOW_DL_Shortcode {
 	 * @return string
 	 */
 	public static function embed_script_url() {
-		return LOW_DL_URL . 'assets/embed.js';
+		return home_url( '/embed.js' );
 	}
 
 	/**

@@ -3,7 +3,7 @@ Contributors: TODO_FILL_IN
 Tags: dealer locator, store locator, zip code, map, leaflet
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.3.16
+Stable tag: 0.3.17
 License: TODO_FILL_IN
 License URI: TODO_FILL_IN
 
@@ -40,7 +40,7 @@ dealers by distance.
   logged-in people whose role is selected on the General tab. The button opens
   radius, states, zip codes, and latitude and longitude when this plugin
   stores the coordinates. The form stays closed until that button is clicked.
-* The Embed tab has a two-line snippet for another website. A static script on this site adds the locator. The frame starts at a height based on the page width, then matches the locator after it loads.
+* The Embed tab has a two-line snippet for another website. That snippet loads https://alliance360.southeastpropane.org/embed.js, which adds the locator. The frame starts at a height based on the page width, then matches the locator after it loads.
 * Hover a dealer pin to see the dealer name. Click a dealer pin to open that
   dealer's name, address, phone, email, and website. Distance is included
   after a search.
@@ -347,7 +347,7 @@ Saving, trashing, or deleting a dealer increments `low_dl_cache_version`. The ne
 Paste this on another website:
 
     <div class="low-dl-embed" style="width:100%;min-height:560px"></div>
-    <script async src="https://alliance360.southeastpropane.org/wp-content/plugins/low-dealer-locator/assets/embed.js"></script>
+    <script async src="https://alliance360.southeastpropane.org/embed.js"></script>
 
 That file is a static script. It is public, does not need a login, and is not
 built by WordPress. Cache-Control is public, max-age=3600,
@@ -356,6 +356,9 @@ compatible. A breaking change is published as embed.v2.js, and embed.js is
 left alone.
 
 == Changelog ==
+
+= 0.3.17 =
+* The Embed tab copies a two-line snippet that loads /embed.js. That file is the same static loader as before.
 
 = 0.3.16 =
 * The Embed tab copies a two-line snippet. A static embed.js on this site adds the locator iframe. The frame starts at a height based on the page width, then matches the locator after it loads.
