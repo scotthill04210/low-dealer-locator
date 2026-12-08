@@ -20,6 +20,11 @@ class LOW_DL_Geo_Queue {
 	const QUEUE_OPTION = 'low_dl_geo_queue';
 
 	/**
+	 * Option storing the last queue run.
+	 */
+	const STATS_OPTION = 'low_dl_geo_queue_stats';
+
+	/**
 	 * Cron hook that drains the queue.
 	 */
 	const CRON_HOOK = 'low_dl_process_geo_queue';
@@ -506,6 +511,27 @@ class LOW_DL_Geo_Queue {
 	}
 
 	/**
+	 * Persist the last queue run without autoloading it.
+	 *
+	 * @param array $stats Run counts and timestamps.
+	 * @return void
+	 */
+	private static function save_stats( array $stats ) {
+		update_option( self::STATS_OPTION, $stats, false );
+	}
+
+	/**
+	 * Last queue run, or an empty array.
+	 *
+	 * @return array
+	 */
+	private static function get_stats() {
+		$stored = get_option( self::STATS_OPTION, array() );
+
+		return is_array( $stored ) ? $stored : array();
+	}
+
+	/**
 	 * Schedule one processor run when none is waiting.
 	 *
 	 * @param int $delay Seconds from now.
@@ -527,7 +553,13 @@ class LOW_DL_Geo_Queue {
 	private static function run_queue() {
 		$queue        = self::get_queue();
 		$started      = microtime( true );
+		$started_at   = time();
 		$rate_limited = false;
+		$ok           = 0;
+		$not_found    = 0;
+		$failed       = 0;
+		$skipped      = 0;
+		$lookups      = 0;
 
 		foreach ( array_keys( $queue ) as $post_id ) {
 			if ( ( microtime( true ) - $started ) >= 20 ) {
@@ -542,6 +574,7 @@ class LOW_DL_Geo_Queue {
 
 			if ( ! ( $post instanceof WP_Post ) || ! self::can_geocode( $post_id ) ) {
 				unset( $queue[ $post_id ] );
+				$skipped++;
 				continue;
 			}
 
@@ -551,14 +584,17 @@ class LOW_DL_Geo_Queue {
 
 			if ( is_string( $stored ) && $hash === $stored && '' !== $hash && self::has_valid_coordinates( $post_id ) ) {
 				unset( $queue[ $post_id ] );
+				$skipped++;
 				continue;
 			}
 
+			$lookups++;
 			$result = LOW_DL_Geocoder::geocode_address( $address, 2.0 );
 
 			if ( is_array( $result ) && isset( $result['lat'], $result['lng'] ) && is_numeric( $result['lat'] ) && is_numeric( $result['lng'] ) ) {
 				if ( ! self::can_geocode( $post_id ) ) {
 					unset( $queue[ $post_id ] );
+					$skipped++;
 					continue;
 				}
 
@@ -568,6 +604,7 @@ class LOW_DL_Geo_Queue {
 				update_post_meta( $post_id, self::META_STATUS, 'ok' );
 				LOW_DL_REST::clear_cache();
 				unset( $queue[ $post_id ] );
+				$ok++;
 				continue;
 			}
 
@@ -576,6 +613,7 @@ class LOW_DL_Geo_Queue {
 				update_post_meta( $post_id, self::META_STATUS, 'not_found' );
 				LOW_DL_REST::clear_cache();
 				unset( $queue[ $post_id ] );
+				$not_found++;
 				continue;
 			}
 
@@ -589,6 +627,7 @@ class LOW_DL_Geo_Queue {
 			if ( $attempts >= self::MAX_ATTEMPTS ) {
 				update_post_meta( $post_id, self::META_STATUS, 'error' );
 				unset( $queue[ $post_id ] );
+				$failed++;
 				continue;
 			}
 
@@ -596,6 +635,19 @@ class LOW_DL_Geo_Queue {
 		}
 
 		self::save_queue( $queue );
+		self::save_stats(
+			array(
+				'started'      => $started_at,
+				'finished'     => time(),
+				'ok'           => $ok,
+				'not_found'    => $not_found,
+				'error'        => $failed,
+				'skipped'      => $skipped,
+				'lookups'      => $lookups,
+				'rate_limited' => $rate_limited,
+				'remaining'    => count( $queue ),
+			)
+		);
 
 		if ( empty( $queue ) ) {
 			return;
@@ -718,7 +770,7 @@ class LOW_DL_Geo_Queue {
 			$missing[] = array(
 				'id'     => $post_id,
 				'name'   => isset( $dealer['name'] ) && is_scalar( $dealer['name'] ) ? (string) $dealer['name'] : '',
-				'reason' => $this->missing_reason( $post, $queue ),
+				'reason' => self::missing_reason( $post, $queue ),
 			);
 		}
 
@@ -751,6 +803,7 @@ class LOW_DL_Geo_Queue {
 			),
 			$count
 		);
+		$list_url = admin_url( 'options-general.php?page=' . LOW_DL_Settings::MENU_SLUG . '&tab=geocoding' );
 		?>
 		<div
 			class="notice notice-warning is-dismissible"
@@ -760,6 +813,22 @@ class LOW_DL_Geo_Queue {
 			data-signature="<?php echo esc_attr( $signature ); ?>"
 		>
 			<p><?php echo esc_html( $summary ); ?></p>
+			<p>
+				<?php
+				echo wp_kses(
+					sprintf(
+						/* translators: %s: URL of the Geocoding settings tab. */
+						__( 'The public dealers JSON leaves them out. The <a href="%s">Geocoding</a> tab has the full list.', 'low-dealer-locator' ),
+						esc_url( $list_url )
+					),
+					array(
+						'a' => array(
+							'href' => array(),
+						),
+					)
+				);
+				?>
+			</p>
 			<ul>
 				<?php foreach ( array_slice( $missing, 0, 20 ) as $item ) : ?>
 					<li>
@@ -820,7 +889,7 @@ class LOW_DL_Geo_Queue {
 	 * @param array   $queue Current queue.
 	 * @return string
 	 */
-	private function missing_reason( $post, array $queue ) {
+	private static function missing_reason( $post, array $queue ) {
 		$manual = get_post_meta( $post->ID, LOW_DL_Field_Mapper::GEO_MANUAL_KEY, true );
 
 		if ( is_scalar( $manual ) && '1' === (string) $manual ) {
@@ -853,6 +922,205 @@ class LOW_DL_Geo_Queue {
 	}
 
 	/**
+	 * Whether mapped latitude and longitude are both numeric and in range.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return bool
+	 */
+	public static function has_mapped_coordinates( $post_id ) {
+		$lat = LOW_DL_Field_Mapper::get_value( (int) $post_id, 'lat' );
+		$lng = LOW_DL_Field_Mapper::get_value( (int) $post_id, 'lng' );
+
+		return self::is_valid_coordinate( $lat, 90 ) && self::is_valid_coordinate( $lng, 180 );
+	}
+
+	/**
+	 * Running list of published dealers with no map coordinates.
+	 *
+	 * @return void
+	 */
+	public static function render_missing_locations_list() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$rows  = self::missing_location_rows();
+		$count = count( $rows );
+
+		if ( 0 === $count ) {
+			$summary = __( 'No published dealers are missing map coordinates.', 'low-dealer-locator' );
+		} else {
+			$summary = sprintf(
+				/* translators: %d: number of dealers without coordinates. */
+				_n(
+					'%d published dealer has no map coordinates and is left out of the public dealers JSON.',
+					'%d published dealers have no map coordinates and are left out of the public dealers JSON.',
+					$count,
+					'low-dealer-locator'
+				),
+				$count
+			);
+		}
+		?>
+		<div class="low-dl-missing-locations">
+			<h2><?php echo esc_html__( 'Dealers missing coordinates', 'low-dealer-locator' ); ?></h2>
+			<p class="description"><?php echo esc_html( $summary ); ?></p>
+			<?php if ( $count > 0 ) : ?>
+				<table class="widefat striped">
+					<thead>
+						<tr>
+							<th><?php echo esc_html__( 'Dealer', 'low-dealer-locator' ); ?></th>
+							<th><?php echo esc_html__( 'Address', 'low-dealer-locator' ); ?></th>
+							<th><?php echo esc_html__( 'Reason', 'low-dealer-locator' ); ?></th>
+						</tr>
+					</thead>
+					<tbody>
+						<?php foreach ( $rows as $item ) : ?>
+							<tr>
+								<td>
+									<?php
+									$link = get_edit_post_link( $item['id'] );
+
+									if ( is_string( $link ) && '' !== $link ) {
+										echo '<a href="' . esc_url( $link ) . '">' . esc_html( $item['name'] ) . '</a>';
+									} else {
+										echo esc_html( $item['name'] );
+									}
+									?>
+								</td>
+								<td><?php echo esc_html( $item['address'] ); ?></td>
+								<td><?php echo esc_html( $item['reason'] ); ?></td>
+							</tr>
+						<?php endforeach; ?>
+					</tbody>
+				</table>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Published dealers whose mapped latitude or longitude is missing.
+	 *
+	 * @return array<int, array{id: int, name: string, address: string, reason: string}>
+	 */
+	private static function missing_location_rows() {
+		$post_types = LOW_DL_Settings::get_dealer_post_types();
+
+		if ( empty( $post_types ) ) {
+			return array();
+		}
+
+		$ids = get_posts(
+			array(
+				'post_type'              => $post_types,
+				'post_status'            => 'publish',
+				'posts_per_page'         => -1,
+				'fields'                 => 'ids',
+				'no_found_rows'          => true,
+				'update_post_meta_cache' => true,
+				'update_post_term_cache' => false,
+				'orderby'                => 'title',
+				'order'                  => 'ASC',
+			)
+		);
+
+		if ( ! is_array( $ids ) ) {
+			return array();
+		}
+
+		$queue = self::get_queue();
+		$rows  = array();
+
+		foreach ( $ids as $post_id ) {
+			$post_id = (int) $post_id;
+			$post    = get_post( $post_id );
+
+			if ( ! ( $post instanceof WP_Post ) || self::has_mapped_coordinates( $post_id ) ) {
+				continue;
+			}
+
+			$data = LOW_DL_Field_Mapper::get_dealer_data( $post_id );
+			$name = '';
+
+			if ( is_array( $data ) && isset( $data['name'] ) && is_scalar( $data['name'] ) ) {
+				$name = (string) $data['name'];
+			}
+
+			if ( '' === $name ) {
+				$name = '#' . $post_id;
+			}
+
+			$address = self::format_address_line( self::get_address( $post_id ) );
+
+			if ( '' === $address ) {
+				$address = __( 'No address', 'low-dealer-locator' );
+			}
+
+			$rows[] = array(
+				'id'      => $post_id,
+				'name'    => $name,
+				'address' => $address,
+				'reason'  => self::missing_reason( $post, $queue ),
+			);
+		}
+
+		return $rows;
+	}
+
+	/**
+	 * One line from street, city, state, and ZIP.
+	 *
+	 * @param array $address Address parts.
+	 * @return string
+	 */
+	private static function format_address_line( $address ) {
+		if ( ! is_array( $address ) ) {
+			return '';
+		}
+
+		$street = '';
+		$city   = '';
+		$state  = '';
+		$zip    = '';
+
+		if ( isset( $address['street'] ) && is_scalar( $address['street'] ) ) {
+			$street = trim( (string) $address['street'] );
+		}
+
+		if ( isset( $address['city'] ) && is_scalar( $address['city'] ) ) {
+			$city = trim( (string) $address['city'] );
+		}
+
+		if ( isset( $address['state'] ) && is_scalar( $address['state'] ) ) {
+			$state = trim( (string) $address['state'] );
+		}
+
+		if ( isset( $address['zip'] ) && is_scalar( $address['zip'] ) ) {
+			$zip = trim( (string) $address['zip'] );
+		}
+
+		$region = trim( $state . ( '' !== $state && '' !== $zip ? ' ' : '' ) . $zip );
+		$tail   = $city;
+
+		if ( '' !== $city && '' !== $region ) {
+			$tail = $city . ', ' . $region;
+		} elseif ( '' === $city ) {
+			$tail = $region;
+		}
+
+		if ( '' !== $street && '' !== $tail ) {
+			return $street . ', ' . $tail;
+		}
+
+		if ( '' !== $street ) {
+			return $street;
+		}
+
+		return $tail;
+	}
+
+	/**
 	 * Copy saved Physical Location coordinates into empty plugin coordinates.
 	 *
 	 * @return void
@@ -877,6 +1145,123 @@ class LOW_DL_Geo_Queue {
 
 		wp_safe_redirect( add_query_arg( 'low_dl_coords_copied', $copied, $redirect ) );
 		exit;
+	}
+
+	/**
+	 * Queue size, next run, and last run on the Geocoding tab.
+	 *
+	 * @return void
+	 */
+	public static function render_queue_status() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			return;
+		}
+
+		$waiting = count( self::get_queue() );
+		$next    = wp_next_scheduled( self::CRON_HOOK );
+		$stats   = self::get_stats();
+		$now     = time();
+		$cron_off = defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON;
+		$interval = LOW_DL_Settings::get( 'geocoder_interval' );
+		$interval = is_numeric( $interval ) ? (float) $interval : 1.0;
+
+		$waiting_text = sprintf(
+			/* translators: %d: number of dealers waiting to be geocoded. */
+			_n(
+				'%d dealer waiting in the queue.',
+				'%d dealers waiting in the queue.',
+				$waiting,
+				'low-dealer-locator'
+			),
+			$waiting
+		);
+
+		if ( ! $next ) {
+			$next_text = __( 'No run is scheduled.', 'low-dealer-locator' );
+		} elseif ( (int) $next <= $now ) {
+			$next_text = sprintf(
+				/* translators: %s: local date and time. */
+				__( 'Due at %s, waiting for a page load to start WP-Cron.', 'low-dealer-locator' ),
+				self::format_datetime( (int) $next )
+			);
+		} else {
+			$next_text = sprintf(
+				/* translators: 1: local date and time, 2: relative time. */
+				__( 'Scheduled for %1$s (%2$s).', 'low-dealer-locator' ),
+				self::format_datetime( (int) $next ),
+				human_time_diff( $now, (int) $next )
+			);
+		}
+
+		$last_text = __( 'No queue run has been recorded yet.', 'low-dealer-locator' );
+
+		if ( isset( $stats['finished'] ) && is_numeric( $stats['finished'] ) && (int) $stats['finished'] > 0 ) {
+			$ok        = isset( $stats['ok'] ) ? absint( $stats['ok'] ) : 0;
+			$not_found = isset( $stats['not_found'] ) ? absint( $stats['not_found'] ) : 0;
+			$failed    = isset( $stats['error'] ) ? absint( $stats['error'] ) : 0;
+			$lookups   = isset( $stats['lookups'] ) ? absint( $stats['lookups'] ) : 0;
+			$limited   = ! empty( $stats['rate_limited'] );
+
+			$last_text = sprintf(
+				/* translators: 1: local date and time, 2: lookups, 3: found, 4: not found, 5: failed. */
+				__( 'Last run %1$s: %2$d lookups, %3$d found, %4$d not found, %5$d failed.', 'low-dealer-locator' ),
+				self::format_datetime( (int) $stats['finished'] ),
+				$lookups,
+				$ok,
+				$not_found,
+				$failed
+			);
+
+			if ( $limited ) {
+				$last_text .= ' ' . __( 'Nominatim asked the queue to slow down.', 'low-dealer-locator' );
+			}
+		}
+		?>
+		<div class="low-dl-geo-queue-status">
+			<h2><?php echo esc_html__( 'Geocoding queue', 'low-dealer-locator' ); ?></h2>
+			<p><?php echo esc_html( $waiting_text ); ?></p>
+			<p><?php echo esc_html( $next_text ); ?></p>
+			<p><?php echo esc_html( $last_text ); ?></p>
+			<p class="description">
+				<?php
+				echo esc_html(
+					sprintf(
+						/* translators: %s: seconds between geocoder requests. */
+						__( 'Each run lasts up to 20 seconds. Public Nominatim waits at least %s second between requests. A new run is scheduled 5 seconds after a dealer is queued, or 60 seconds after a rate limit.', 'low-dealer-locator' ),
+						(string) max( 1, (int) round( $interval ) )
+					)
+				);
+				?>
+			</p>
+			<?php if ( $cron_off ) : ?>
+				<p class="description"><?php echo esc_html__( 'WP-Cron is disabled on this site. The queue only runs if a server cron job requests wp-cron.php.', 'low-dealer-locator' ); ?></p>
+			<?php endif; ?>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Local date and time for a unix timestamp.
+	 *
+	 * @param int $timestamp Unix timestamp.
+	 * @return string
+	 */
+	private static function format_datetime( $timestamp ) {
+		$timestamp = (int) $timestamp;
+
+		if ( $timestamp <= 0 ) {
+			return '';
+		}
+
+		$format = get_option( 'date_format' ) . ' ' . get_option( 'time_format' );
+
+		if ( ! is_string( $format ) || '' === trim( $format ) ) {
+			$format = 'Y-m-d H:i';
+		}
+
+		$formatted = wp_date( $format, $timestamp );
+
+		return is_string( $formatted ) ? $formatted : '';
 	}
 
 	/**

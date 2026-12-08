@@ -1096,7 +1096,9 @@ class LOW_DL_Settings {
 					<?php submit_button(); ?>
 				</form>
 				<?php if ( 'geocoding' === $tab ) : ?>
+					<?php LOW_DL_Geo_Queue::render_queue_status(); ?>
 					<?php LOW_DL_Geo_Queue::render_physical_copy_form(); ?>
+					<?php LOW_DL_Geo_Queue::render_missing_locations_list(); ?>
 				<?php endif; ?>
 			<?php endif; ?>
 		</div>
@@ -1577,7 +1579,7 @@ class LOW_DL_Settings {
 				?>
 			</p>
 			<p><?php echo esc_html__( 'A paid or self-hosted service that accepts the same search URL can be entered in Geocoder URL. The public Nominatim service does not need an API key. Leave API key blank. A later blank key keeps a key that is already saved. Check “Remove the saved key” to clear it.', 'low-dealer-locator' ); ?></p>
-			<p><?php echo esc_html__( 'Saving a dealer queues a lookup from the street, city, state, and ZIP code. When Full address is set to override and has a value, that line is used instead. The queue runs on WP-Cron. If WP-Cron is turned off, a server cron job must request wp-cron.php. On the Dealer Locator settings screen and on dealer list screens, administrators see a notice naming published dealers that still have no coordinates. The notice has a close button. It stays closed until that list of dealers changes.', 'low-dealer-locator' ); ?></p>
+			<p><?php echo esc_html__( 'Saving a dealer queues a lookup from the street, city, state, and ZIP code. When Full address is set to override and has a value, that line is used instead. The queue runs on WP-Cron. If WP-Cron is turned off, a server cron job must request wp-cron.php. The Geocoding tab shows how many dealers are waiting, when the next run is scheduled, and what the last run found. The public dealers JSON includes only dealers with map coordinates. The Geocoding tab lists published dealers that are missing latitude and longitude. On the Dealer Locator settings screen and on dealer list screens, administrators see a notice naming those dealers. The notice has a close button. It stays closed until that list of dealers changes.', 'low-dealer-locator' ); ?></p>
 			<p><?php echo esc_html__( 'The Geocoding tab can copy coordinates already stored for the Physical Location field. It fills empty latitude and longitude only. A Physical Location value that is only a street address, with no saved coordinates, is skipped. Coordinates that are already saved are left as they are.', 'low-dealer-locator' ); ?></p>
 
 			<h2 id="low-dl-docs-locator"><?php echo esc_html__( 'Set how the locator behaves', 'low-dealer-locator' ); ?></h2>

@@ -148,6 +148,7 @@ class LOW_DL_REST {
 				'source'     => 'rest',
 			)
 		);
+		$dealers  = array_values( array_filter( $dealers, array( __CLASS__, 'dealer_has_coordinates' ) ) );
 		$response = rest_ensure_response(
 			array(
 				'dealers' => $dealers,
@@ -359,6 +360,23 @@ class LOW_DL_REST {
 		);
 
 		return $dealers;
+	}
+
+	/**
+	 * Whether this dealer has a numeric latitude and longitude.
+	 *
+	 * @param mixed $dealer Dealer row.
+	 * @return bool
+	 */
+	private static function dealer_has_coordinates( $dealer ) {
+		if ( ! is_array( $dealer ) ) {
+			return false;
+		}
+
+		$lat = self::coord_or_null( isset( $dealer['lat'] ) ? $dealer['lat'] : null );
+		$lng = self::coord_or_null( isset( $dealer['lng'] ) ? $dealer['lng'] : null );
+
+		return null !== $lat && null !== $lng;
 	}
 
 	/**

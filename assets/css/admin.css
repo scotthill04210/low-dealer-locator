@@ -39,6 +39,22 @@
 	margin-top: 1.5rem;
 }
 
+.low-dl-geo-queue-status {
+	margin-top: 1.5rem;
+}
+
+.low-dl-missing-locations {
+	margin-top: 2rem;
+}
+
+.low-dl-missing-locations table {
+	margin-top: 8px;
+}
+
+.low-dl-missing-locations td {
+	vertical-align: top;
+}
+
 #low-dl-marker-image-preview {
 	display: block;
 	max-width: 64px;

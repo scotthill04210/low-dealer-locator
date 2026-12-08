@@ -3,7 +3,7 @@ Contributors: TODO_FILL_IN
 Tags: dealer locator, store locator, zip code, map, leaflet
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.3.17
+Stable tag: 0.3.18
 License: TODO_FILL_IN
 License URI: TODO_FILL_IN
 
@@ -27,7 +27,7 @@ dealers by distance.
   custom post meta, ACF fields, or core post fields. A one-line full address
   can replace the separate street, city, state, and ZIP.
 * Look up coordinates from a dealer's address when the dealer is saved.
-* Serve a public JSON list of published dealers that have a service location.
+* Serve a public JSON list of published dealers that have map coordinates. Dealers with no latitude and longitude are listed on the Geocoding tab instead.
 * Search by zip, street address, or the visitor's location. Use my location
   puts the zip it found in the search field, or the coordinates when the zip
   lookup does not succeed.
@@ -123,10 +123,11 @@ the plugin's own fields.
 = Why is a dealer missing from distance results? =
 
 Distance results include only dealers that have numeric latitude and longitude.
-Dealers without coordinates are skipped. On the Dealer Locator settings screen
-and on dealer list screens, Administrators see a notice naming the dealers
-that have no map coordinates. The notice can be closed, and it stays closed
-until that list of dealers changes.
+The public dealers JSON also leaves those dealers out. The Geocoding tab keeps
+a running list of published dealers with no map coordinates. On the Dealer
+Locator settings screen and on dealer list screens, Administrators see a
+notice naming them. The notice can be closed, and it stays closed until that
+list of dealers changes.
 
 Coordinates are looked up from the address when the dealer is saved. Check
 "Don't auto-geocode this dealer (use the coordinates entered here)" to keep
@@ -356,6 +357,9 @@ compatible. A breaking change is published as embed.v2.js, and embed.js is
 left alone.
 
 == Changelog ==
+
+= 0.3.18 =
+* The public dealers JSON includes only dealers with map coordinates. The Geocoding tab lists published dealers that are missing latitude and longitude, and shows the geocoding queue size, next run, and last run.
 
 = 0.3.17 =
 * The Embed tab copies a two-line snippet that loads /embed.js. That file is the same static loader as before.
