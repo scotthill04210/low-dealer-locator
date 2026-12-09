@@ -30,11 +30,38 @@ class LOW_DL_REST {
 	const CACHE_VERSION_OPTION = 'low_dl_cache_version';
 
 	/**
+	 * Option included in every dealer and search cache key.
+	 */
+	const DATA_VERSION_OPTION = 'low_dl_data_version';
+
+	/**
+	 * Unix time of the last data-version bump, for Last-Modified.
+	 */
+	const DATA_MODIFIED_OPTION = 'low_dl_data_modified';
+
+	/**
+	 * Prefix for public dealers JSON transients.
+	 */
+	const DEALERS_PAYLOAD_KEY = 'low_dl_dealers_payload';
+
+	/**
+	 * Prefix for search result transients.
+	 */
+	const SEARCH_CACHE_KEY = 'low_dl_search';
+
+	/**
+	 * Prefix for geocode transients.
+	 */
+	const GEO_CACHE_KEY = 'low_dl_geo';
+
+	/**
 	 * Register the route and the cache-clearing hooks.
 	 */
 	public function __construct() {
 		add_action( 'rest_api_init', array( $this, 'register_routes' ) );
-		add_filter( 'rest_post_dispatch', array( $this, 'no_store_search_response' ), 10, 3 );
+		add_filter( 'rest_post_dispatch', array( $this, 'public_rest_headers' ), 10, 3 );
+		add_filter( 'rest_send_nocache_headers', array( $this, 'allow_public_rest_cache' ) );
+		add_filter( 'rest_pre_serve_request', array( $this, 'public_rest_cors' ), 11, 4 );
 		add_action( 'save_post', array( $this, 'clear_cache_on_save' ), 99, 2 );
 		add_action( 'deleted_post', array( $this, 'clear_cache_on_delete' ), 10, 2 );
 		add_action( 'transition_post_status', array( $this, 'clear_cache_on_status' ), 10, 3 );
@@ -106,32 +133,105 @@ class LOW_DL_REST {
 		$validated = $this->validate_search_request( $request );
 
 		if ( is_wp_error( $validated ) ) {
-			return $this->search_http_response( $validated );
+			return $this->search_http_response( $validated, 'short' );
 		}
 
-		return $this->search_http_response( self::search( $validated['type'], $validated['value'], self::result_count( $request ) ) );
+		$type  = $validated['type'];
+		$value = $validated['value'];
+		$count = self::result_count( $request );
+		$key   = $this->search_location_key_for_request( $type, $value );
+
+		if ( is_wp_error( $key ) ) {
+			return $this->search_http_response( $key, 'short' );
+		}
+
+		if ( is_string( $key ) ) {
+			$cached = self::get_search_cache( $key );
+
+			if ( is_array( $cached ) ) {
+				return $this->search_http_response( self::slice_search_payload( $cached, $count, $type, $value ), 'public' );
+			}
+		}
+
+		$result = self::search( $type, $value, 50 );
+
+		if ( is_wp_error( $result ) ) {
+			return $this->search_http_response( $result, 'short' );
+		}
+
+		$dealers = ( isset( $result['dealers'] ) && is_array( $result['dealers'] ) ) ? $result['dealers'] : array();
+		$mode    = ( isset( $result['mode'] ) && is_string( $result['mode'] ) ) ? $result['mode'] : '';
+
+		if ( empty( $dealers ) || 'not_found' === $mode ) {
+			return $this->search_http_response( self::slice_search_payload( $result, $count, $type, $value ), 'short' );
+		}
+
+		$result['dealers'] = array_values( array_slice( $dealers, 0, 50 ) );
+
+		if ( is_string( $key ) ) {
+			self::set_search_cache( $key, $result );
+		}
+
+		return $this->search_http_response( self::slice_search_payload( $result, $count, $type, $value ), 'public' );
 	}
 
 	/**
-	 * Cache-Control: no-store on every search response, including argument errors.
+	 * Public CORS and cache headers on locator REST responses.
 	 *
 	 * @param WP_HTTP_Response $response Response.
 	 * @param WP_REST_Server   $server   Server.
 	 * @param WP_REST_Request  $request  Request.
 	 * @return WP_HTTP_Response
 	 */
-	public function no_store_search_response( $response, $server, $request ) {
+	public function public_rest_headers( $response, $server, $request ) {
 		if ( ! ( $response instanceof WP_REST_Response ) || ! ( $request instanceof WP_REST_Request ) ) {
 			return $response;
 		}
 
-		if ( '/' . self::NAMESPACE . '/search' !== $request->get_route() ) {
+		if ( ! $this->is_locator_rest_route( $request ) ) {
 			return $response;
 		}
 
-		$response->header( 'Cache-Control', 'no-store' );
+		$response->header( 'Access-Control-Allow-Origin', '*' );
+		$response->header( 'Vary', 'Accept-Encoding' );
 
 		return $response;
+	}
+
+	/**
+	 * Logged-in visitors still get a cacheable public locator response.
+	 *
+	 * @param bool $send Whether WordPress would send no-cache headers.
+	 * @return bool
+	 */
+	public function allow_public_rest_cache( $send ) {
+		if ( $this->is_locator_rest_request() ) {
+			return false;
+		}
+
+		return $send;
+	}
+
+	/**
+	 * One cached copy for every origin: ACAO * and no credentials.
+	 *
+	 * @param bool             $served  Whether the request was already served.
+	 * @param WP_HTTP_Response $result  Result.
+	 * @param WP_REST_Request  $request Request.
+	 * @param WP_REST_Server   $server  Server.
+	 * @return bool
+	 */
+	public function public_rest_cors( $served, $result, $request, $server ) {
+		if ( ! ( $request instanceof WP_REST_Request ) || ! $this->is_locator_rest_route( $request ) ) {
+			return $served;
+		}
+
+		header( 'Access-Control-Allow-Origin: *' );
+		header_remove( 'Access-Control-Allow-Credentials' );
+		header_remove( 'Set-Cookie' );
+		header( 'Vary: Accept-Encoding' );
+
+		return $served;
 	}
 
 	/**
@@ -141,28 +241,332 @@ class LOW_DL_REST {
 	 * @return WP_REST_Response
 	 */
 	public function get_dealers_response( $request = null ) {
-		$dealers  = self::get_dealers(
+		$payload = self::get_dealers_payload(
 			array(
 				'post_types' => (array) LOW_DL_Settings::get_dealer_post_types(),
 				'request'    => ( $request instanceof WP_REST_Request ) ? $request : null,
 				'source'     => 'rest',
 			)
 		);
-		$dealers  = array_values( array_filter( $dealers, array( __CLASS__, 'dealer_has_coordinates' ) ) );
-		$response = rest_ensure_response(
-			array(
-				'dealers' => $dealers,
-			)
-		);
+		$etag    = $payload['etag'];
+		$match   = ( $request instanceof WP_REST_Request ) ? $request->get_header( 'if_none_match' ) : '';
+
+		if ( self::etag_matches( is_string( $match ) ? $match : '', $etag ) ) {
+			$response = new WP_REST_Response( null, 304 );
+		} else {
+			$response = rest_ensure_response( $payload['body'] );
+		}
 
 		$max_age = apply_filters( 'low_dl_response_max_age', 300 );
+
 		if ( ! is_numeric( $max_age ) ) {
 			$max_age = 300;
 		}
 
-		$response->header( 'Cache-Control', 'public, max-age=' . (int) $max_age );
+		$response->header( 'Cache-Control', 'public, max-age=' . (int) $max_age . ', s-maxage=3600, stale-while-revalidate=86400' );
+		$response->header( 'ETag', $etag );
+		$response->header( 'Last-Modified', gmdate( 'D, d M Y H:i:s', (int) $payload['modified'] ) . ' GMT' );
 
 		return $response;
+	}
+
+	/**
+	 * Built dealers JSON, etag, and Last-Modified, from a versioned transient.
+	 *
+	 * @param array $context Dealer query context.
+	 * @return array{body: array, etag: string, modified: int}
+	 */
+	private static function get_dealers_payload( array $context ) {
+		$version = self::data_version();
+		$key     = self::DEALERS_PAYLOAD_KEY . '_' . $version;
+		$cached  = get_transient( $key );
+
+		if ( is_array( $cached ) && isset( $cached['body'], $cached['etag'], $cached['modified'] ) && is_array( $cached['body'] ) ) {
+			return $cached;
+		}
+
+		$dealers = self::get_dealers( $context );
+		$dealers = array_values( array_filter( $dealers, array( __CLASS__, 'dealer_has_coordinates' ) ) );
+		$body    = array(
+			'dealers' => $dealers,
+		);
+		$encoded = wp_json_encode( $body );
+
+		if ( ! is_string( $encoded ) ) {
+			$encoded = '{"dealers":[]}';
+			$body    = array(
+				'dealers' => array(),
+			);
+		}
+
+		$modified = (int) get_option( self::DATA_MODIFIED_OPTION, time() );
+
+		if ( $modified < 1 ) {
+			$modified = time();
+		}
+
+		$payload = array(
+			'body'     => $body,
+			'etag'     => '"' . hash( 'sha256', (string) $version . ':' . $encoded ) . '"',
+			'modified' => $modified,
+		);
+
+		set_transient( $key, $payload, apply_filters( 'low_dl_cache_ttl', 12 * HOUR_IN_SECONDS ) );
+
+		return $payload;
+	}
+
+	/**
+	 * Current dealer data version. Falls back to the older cache version option.
+	 *
+	 * @return int
+	 */
+	public static function data_version() {
+		$version = get_option( self::DATA_VERSION_OPTION, 0 );
+
+		if ( ! is_numeric( $version ) || (int) $version < 1 ) {
+			$legacy = get_option( self::CACHE_VERSION_OPTION, 1 );
+			$version = is_numeric( $legacy ) ? (int) $legacy : 1;
+		}
+
+		$version = (int) $version;
+
+		if ( $version < 1 ) {
+			$version = 1;
+		}
+
+		return $version;
+	}
+
+	/**
+	 * Whether this REST request is a locator dealers or search route.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return bool
+	 */
+	private function is_locator_rest_route( $request ) {
+		$route = $request->get_route();
+
+		return is_string( $route ) && 0 === strpos( $route, '/' . self::NAMESPACE . '/' );
+	}
+
+	/**
+	 * Whether the current REST request is a public locator route.
+	 *
+	 * @return bool
+	 */
+	private function is_locator_rest_request() {
+		if ( ! defined( 'REST_REQUEST' ) || ! REST_REQUEST ) {
+			return false;
+		}
+
+		$route = '';
+
+		if ( isset( $GLOBALS['wp']->query_vars['rest_route'] ) && is_string( $GLOBALS['wp']->query_vars['rest_route'] ) ) {
+			$route = $GLOBALS['wp']->query_vars['rest_route'];
+		}
+
+		return ( 0 === strpos( $route, '/' . self::NAMESPACE . '/' ) );
+	}
+
+	/**
+	 * Location cache key, or a geocode error for an address lookup.
+	 *
+	 * @param string $type  zip, address, or coords.
+	 * @param string $value Validated value.
+	 * @return string|WP_Error|null
+	 */
+	private function search_location_key_for_request( $type, $value ) {
+		if ( 'zip' === $type ) {
+			return 'zip:' . $value;
+		}
+
+		if ( 'coords' === $type ) {
+			$origin = self::origin_for_coords( $value );
+
+			return is_array( $origin ) ? self::rounded_location_key( $origin ) : null;
+		}
+
+		$origin = self::origin_for_address( $value );
+
+		if ( is_wp_error( $origin ) ) {
+			return $origin;
+		}
+
+		return is_array( $origin ) ? self::rounded_location_key( $origin ) : null;
+	}
+
+	/**
+	 * Location key from rounded coordinates.
+	 *
+	 * @param array $origin Lat and lng.
+	 * @return string
+	 */
+	private static function rounded_location_key( array $origin ) {
+		$lat = isset( $origin['lat'] ) ? (float) $origin['lat'] : 0;
+		$lng = isset( $origin['lng'] ) ? (float) $origin['lng'] : 0;
+
+		return 'll:' . number_format( $lat, 3, '.', '' ) . ',' . number_format( $lng, 3, '.', '' );
+	}
+
+	/**
+	 * Cached top-50 search payload for this location and data version.
+	 *
+	 * @param string $location_key Location key.
+	 * @return array|null
+	 */
+	private static function get_search_cache( $location_key ) {
+		$cached = get_transient( self::search_cache_key( $location_key ) );
+
+		return is_array( $cached ) ? $cached : null;
+	}
+
+	/**
+	 * Store a successful search payload.
+	 *
+	 * @param string $location_key Location key.
+	 * @param array  $payload      Search JSON body.
+	 * @return void
+	 */
+	private static function set_search_cache( $location_key, array $payload ) {
+		set_transient(
+			self::search_cache_key( $location_key ),
+			$payload,
+			apply_filters( 'low_dl_cache_ttl', 12 * HOUR_IN_SECONDS )
+		);
+	}
+
+	/**
+	 * Transient name for one search location.
+	 *
+	 * @param string $location_key Location key.
+	 * @return string
+	 */
+	private static function search_cache_key( $location_key ) {
+		return self::SEARCH_CACHE_KEY . '_' . self::data_version() . '_' . md5( $location_key );
+	}
+
+	/**
+	 * Trim cached dealers to the requested count and stamp this query.
+	 *
+	 * @param array  $payload Cached or fresh payload.
+	 * @param int    $count   Requested count, or 0 for the setting.
+	 * @param string $type    Query type.
+	 * @param string $value   Query value.
+	 * @return array
+	 */
+	private static function slice_search_payload( array $payload, $count, $type, $value ) {
+		$count = self::limit_result_count( $count );
+
+		if ( $count < 1 ) {
+			$settings = LOW_DL_Settings::get_all();
+			$count    = isset( $settings['nearest_count'] ) ? absint( $settings['nearest_count'] ) : 5;
+			$count    = self::limit_result_count( $count );
+		}
+
+		if ( $count < 1 ) {
+			$count = 5;
+		}
+
+		$dealers = ( isset( $payload['dealers'] ) && is_array( $payload['dealers'] ) ) ? $payload['dealers'] : array();
+		$payload['dealers'] = array_values( array_slice( $dealers, 0, $count ) );
+
+		if ( ! isset( $payload['query'] ) || ! is_array( $payload['query'] ) ) {
+			$payload['query'] = array();
+		}
+
+		$payload['query']['type']  = $type;
+		$payload['query']['value'] = $value;
+
+		return $payload;
+	}
+
+	/**
+	 * Cached origin for a geocode query, if any.
+	 *
+	 * @param string $kind  addr, zip, or rev.
+	 * @param string $value Normalized query.
+	 * @return array|null
+	 */
+	private static function get_geocode_cache( $kind, $value ) {
+		$cached = get_transient( self::GEO_CACHE_KEY . '_' . md5( $kind . ':' . $value ) );
+
+		if ( ! is_array( $cached ) || ! isset( $cached['lat'], $cached['lng'] ) || ! is_numeric( $cached['lat'] ) || ! is_numeric( $cached['lng'] ) ) {
+			return null;
+		}
+
+		$origin = array(
+			'lat' => (float) $cached['lat'],
+			'lng' => (float) $cached['lng'],
+		);
+
+		if ( isset( $cached['state'] ) && is_string( $cached['state'] ) && LOW_DL_Zip_Manager::is_state_code( $cached['state'] ) ) {
+			$origin['state'] = $cached['state'];
+		}
+
+		if ( isset( $cached['zip'] ) && is_string( $cached['zip'] ) && preg_match( '/^\d{5}$/', $cached['zip'] ) ) {
+			$origin['zip'] = $cached['zip'];
+		}
+
+		return $origin;
+	}
+
+	/**
+	 * Remember a successful geocode for 30 days.
+	 *
+	 * @param string $kind  addr, zip, or rev.
+	 * @param string $value Normalized query.
+	 * @param array  $origin Origin.
+	 * @return void
+	 */
+	private static function set_geocode_cache( $kind, $value, array $origin ) {
+		$stored = array(
+			'lat' => (float) $origin['lat'],
+			'lng' => (float) $origin['lng'],
+		);
+
+		if ( isset( $origin['state'] ) && is_string( $origin['state'] ) ) {
+			$stored['state'] = $origin['state'];
+		}
+
+		if ( isset( $origin['zip'] ) && is_string( $origin['zip'] ) ) {
+			$stored['zip'] = $origin['zip'];
+		}
+
+		set_transient( self::GEO_CACHE_KEY . '_' . md5( $kind . ':' . $value ), $stored, 30 * DAY_IN_SECONDS );
+	}
+
+	/**
+	 * Whether If-None-Match includes this ETag.
+	 *
+	 * @param string $incoming If-None-Match header.
+	 * @param string $etag     Quoted ETag.
+	 * @return bool
+	 */
+	private static function etag_matches( $incoming, $etag ) {
+		$incoming = trim( $incoming );
+
+		if ( '' === $incoming ) {
+			return false;
+		}
+
+		if ( '*' === $incoming ) {
+			return true;
+		}
+
+		$parts = array_map( 'trim', explode( ',', $incoming ) );
+
+		foreach ( $parts as $part ) {
+			if ( 0 === strpos( $part, 'W/' ) ) {
+				$part = trim( substr( $part, 2 ) );
+			}
+
+			if ( $part === $etag ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -421,14 +825,11 @@ class LOW_DL_REST {
 	 * @return void
 	 */
 	public static function clear_cache() {
-		$version = get_option( self::CACHE_VERSION_OPTION, 1 );
-		$version = is_numeric( $version ) ? (int) $version : 1;
+		$version = self::data_version();
 
-		if ( $version < 1 ) {
-			$version = 1;
-		}
-
+		update_option( self::DATA_VERSION_OPTION, $version + 1, true );
 		update_option( self::CACHE_VERSION_OPTION, $version + 1, true );
+		update_option( self::DATA_MODIFIED_OPTION, time(), true );
 	}
 
 	/**
@@ -485,20 +886,13 @@ class LOW_DL_REST {
 	 * @return string
 	 */
 	private static function dealer_cache_key( array $args ) {
-		$version = get_option( self::CACHE_VERSION_OPTION, 1 );
-		$version = is_numeric( $version ) ? (int) $version : 1;
-
-		if ( $version < 1 ) {
-			$version = 1;
-		}
-
 		$encoded = wp_json_encode( $args );
 
 		if ( ! is_string( $encoded ) ) {
 			$encoded = '';
 		}
 
-		return self::CACHE_KEY . '_' . $version . '_' . md5( $encoded );
+		return self::CACHE_KEY . '_' . self::data_version() . '_' . md5( $encoded );
 	}
 
 	/**
@@ -809,12 +1203,13 @@ class LOW_DL_REST {
 	}
 
 	/**
-	 * Wrap a search result and mark it uncacheable.
+	 * Wrap a search result with public or short-lived cache headers.
 	 *
 	 * @param array|WP_Error $result Search payload or error.
+	 * @param string         $cache  public, short, or none.
 	 * @return WP_REST_Response
 	 */
-	private function search_http_response( $result ) {
+	private function search_http_response( $result, $cache = 'short' ) {
 		if ( is_wp_error( $result ) ) {
 			$response = rest_convert_error_to_response( $result );
 			$data     = $result->get_error_data();
@@ -822,11 +1217,19 @@ class LOW_DL_REST {
 			if ( is_array( $data ) && isset( $data['retry_after'] ) && is_numeric( $data['retry_after'] ) ) {
 				$response->header( 'Retry-After', (string) (int) $data['retry_after'] );
 			}
+
+			$cache = 'short';
 		} else {
 			$response = rest_ensure_response( $result );
 		}
 
-		$response->header( 'Cache-Control', 'no-store' );
+		if ( 'public' === $cache ) {
+			$response->header( 'Cache-Control', 'public, max-age=60, s-maxage=3600' );
+		} elseif ( 'short' === $cache ) {
+			$response->header( 'Cache-Control', 'public, max-age=60' );
+		} else {
+			$response->header( 'Cache-Control', 'no-store' );
+		}
 
 		return $response;
 	}
@@ -923,7 +1326,13 @@ class LOW_DL_REST {
 	 * @return array|WP_Error|null
 	 */
 	private static function origin_for_unmatched_zip( $zip ) {
-		return self::interpret_geocode(
+		$cached = self::get_geocode_cache( 'zip', $zip );
+
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
+		$origin = self::interpret_geocode(
 			LOW_DL_Geocoder::zip_to_coords(
 				$zip,
 				true,
@@ -933,6 +1342,12 @@ class LOW_DL_REST {
 				}
 			)
 		);
+
+		if ( is_array( $origin ) ) {
+			self::set_geocode_cache( 'zip', $zip, $origin );
+		}
+
+		return $origin;
 	}
 
 	/**
@@ -942,7 +1357,15 @@ class LOW_DL_REST {
 	 * @return array|WP_Error|null
 	 */
 	private static function origin_for_address( $query ) {
-		return self::interpret_geocode(
+		$normalized = preg_replace( '/\s+/', ' ', (string) $query );
+		$normalized = is_string( $normalized ) ? strtolower( trim( $normalized ) ) : strtolower( trim( (string) $query ) );
+		$cached     = self::get_geocode_cache( 'addr', $normalized );
+
+		if ( is_array( $cached ) ) {
+			return $cached;
+		}
+
+		$origin = self::interpret_geocode(
 			LOW_DL_Geocoder::geocode(
 				$query,
 				3.0,
@@ -951,6 +1374,12 @@ class LOW_DL_REST {
 				}
 			)
 		);
+
+		if ( is_array( $origin ) ) {
+			self::set_geocode_cache( 'addr', $normalized, $origin );
+		}
+
+		return $origin;
 	}
 
 	/**
@@ -975,6 +1404,16 @@ class LOW_DL_REST {
 			'zip'   => '',
 			'state' => '',
 		);
+		$key   = self::rounded_location_key( $origin );
+		$cached = self::get_geocode_cache( 'rev', $key );
+
+		if ( is_array( $cached ) ) {
+			return array(
+				'zip'   => ( isset( $cached['zip'] ) && is_string( $cached['zip'] ) ) ? $cached['zip'] : '',
+				'state' => ( isset( $cached['state'] ) && is_string( $cached['state'] ) ) ? $cached['state'] : '',
+			);
+		}
+
 		$place = LOW_DL_Geocoder::reverse_place(
 			(float) $origin['lat'],
 			(float) $origin['lng'],
@@ -990,11 +1429,25 @@ class LOW_DL_REST {
 
 		$zip   = ( isset( $place['zip'] ) && is_string( $place['zip'] ) && preg_match( '/^\d{5}$/', $place['zip'] ) ) ? $place['zip'] : '';
 		$state = ( isset( $place['state'] ) && is_string( $place['state'] ) && LOW_DL_Zip_Manager::is_state_code( $place['state'] ) ) ? $place['state'] : '';
-
-		return array(
+		$found = array(
 			'zip'   => $zip,
 			'state' => $state,
 		);
+
+		if ( '' !== $zip || '' !== $state ) {
+			self::set_geocode_cache(
+				'rev',
+				$key,
+				array(
+					'lat'   => (float) $origin['lat'],
+					'lng'   => (float) $origin['lng'],
+					'zip'   => $zip,
+					'state' => $state,
+				)
+			);
+		}
+
+		return $found;
 	}
 
 	/**

@@ -48,12 +48,20 @@ class LOW_DL_Settings {
 	);
 
 	/**
-	 * Hook callbacks.
+	 * Clear dealer cache form action.
 	 */
+	const CLEAR_CACHE_ACTION = 'low_dl_clear_cache';
+
+	/**
+	 * Clear dealer cache nonce action.
+	 */
+	const CLEAR_CACHE_NONCE = 'low_dl_clear_cache';
+
 	public function __construct() {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
 		add_action( 'admin_init', array( $this, 'register_settings' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+		add_action( 'admin_post_' . self::CLEAR_CACHE_ACTION, array( $this, 'handle_clear_cache' ) );
 		add_filter( 'plugin_action_links_' . plugin_basename( LOW_DL_FILE ), array( $this, 'plugin_action_links' ) );
 	}
 
@@ -1062,6 +1070,7 @@ class LOW_DL_Settings {
 		<div class="wrap low-dl-settings">
 			<h1><?php echo esc_html( get_admin_page_title() ); ?></h1>
 			<?php settings_errors(); ?>
+			<?php $this->render_clear_cache_notice(); ?>
 			<nav class="nav-tab-wrapper" aria-label="<?php echo esc_attr__( 'Dealer Locator settings sections', 'low-dealer-locator' ); ?>">
 				<?php foreach ( $tabs as $tab_slug => $tab_label ) : ?>
 					<a
@@ -1095,6 +1104,9 @@ class LOW_DL_Settings {
 					<?php endif; ?>
 					<?php submit_button(); ?>
 				</form>
+				<?php if ( 'general' === $tab ) : ?>
+					<?php $this->render_clear_cache_form(); ?>
+				<?php endif; ?>
 				<?php if ( 'geocoding' === $tab ) : ?>
 					<?php LOW_DL_Geo_Queue::render_queue_status(); ?>
 					<?php LOW_DL_Geo_Queue::render_physical_copy_form(); ?>
@@ -1479,6 +1491,7 @@ class LOW_DL_Settings {
 				<li><a href="#low-dl-docs-service-area"><?php echo esc_html__( 'Edit a service area on the front end', 'low-dealer-locator' ); ?></a></li>
 				<li><a href="#low-dl-docs-visitor"><?php echo esc_html__( 'What a visitor sees', 'low-dealer-locator' ); ?></a></li>
 				<li><a href="#low-dl-docs-json"><?php echo esc_html__( 'Dealer list address', 'low-dealer-locator' ); ?></a></li>
+				<li><a href="#low-dl-docs-cache"><?php echo esc_html__( 'Cache the JSON addresses', 'low-dealer-locator' ); ?></a></li>
 				<li><a href="#low-dl-docs-update"><?php echo esc_html__( 'Install an update', 'low-dealer-locator' ); ?></a></li>
 				<li><a href="#low-dl-docs-remove"><?php echo esc_html__( 'Remove the plugin', 'low-dealer-locator' ); ?></a></li>
 				<li><a href="#low-dl-docs-privacy"><?php echo esc_html__( 'Map and address privacy', 'low-dealer-locator' ); ?></a></li>
@@ -1656,12 +1669,21 @@ class LOW_DL_Settings {
 			<p><?php echo esc_html__( 'An empty search or a value that is not a 5-digit zip shows a message on the page and does not look anything up. If nothing is within the maximum distance, the empty-state message is shown. The map does not zoom with the mouse wheel until the visitor clicks or focuses the map.', 'low-dealer-locator' ); ?></p>
 
 			<h2 id="low-dl-docs-json"><?php echo esc_html__( 'Dealer list address', 'low-dealer-locator' ); ?></h2>
-			<p><?php echo esc_html__( 'This address lists published dealers that have a service location: coordinates, an address ZIP, zip codes, a radius, or at least one state. A dealer with only a name is left out. Drafts and password-protected dealers are left out too.', 'low-dealer-locator' ); ?></p>
+			<p><?php echo esc_html__( 'This address lists published dealers that have a service location: coordinates, an address ZIP, zip codes, a radius, or at least one state. A dealer with only a name is left out. Drafts and password-protected dealers are left out too. Search is at the same namespace under /search. Both responses are cached. Saving a dealer, or Clear dealer cache on the General tab, refreshes them.', 'low-dealer-locator' ); ?></p>
 			<p>
 				<a href="<?php echo esc_url( 'https://alliance360.southeastpropane.org/wp-json/low-dealer-locator/v1/dealers' ); ?>">
 					<?php echo esc_html( 'https://alliance360.southeastpropane.org/wp-json/low-dealer-locator/v1/dealers' ); ?>
 				</a>
 			</p>
+
+			<h2 id="low-dl-docs-cache"><?php echo esc_html__( 'Cache the JSON addresses', 'low-dealer-locator' ); ?></h2>
+			<p><?php echo esc_html__( 'The dealers list and search responses send public Cache-Control headers. Cloudflare often skips JSON unless a Cache Rule makes those URLs eligible and tells the edge to respect the origin headers. Do not vary on Origin; these responses use Access-Control-Allow-Origin: * so one cached copy works for every embed host.', 'low-dealer-locator' ); ?></p>
+			<ol>
+				<li><?php echo esc_html__( 'In Cloudflare, open Caching, Cache Rules, and create a rule.', 'low-dealer-locator' ); ?></li>
+				<li><?php echo esc_html__( 'When incoming requests match: URI Path starts with /wp-json/low-dealer-locator/', 'low-dealer-locator' ); ?></li>
+				<li><?php echo esc_html__( 'Then: Eligible for cache. Origin Cache Control: On. Browser TTL: Respect origin.', 'low-dealer-locator' ); ?></li>
+			</ol>
+			<p><?php echo esc_html__( 'After an import or Clear dealer cache, purge that path prefix if the edge still shows old results past the shared max-age.', 'low-dealer-locator' ); ?></p>
 
 			<h2 id="low-dl-docs-update"><?php echo esc_html__( 'Install an update', 'low-dealer-locator' ); ?></h2>
 			<p><?php echo esc_html__( 'On the Plugins screen, choose Check for updates. WordPress installs a GitHub release when its version is newer than the copy on this site. Install from that screen. Uploading the GitHub zip through Plugins, Add New creates a second plugin folder instead of replacing this one.', 'low-dealer-locator' ); ?></p>
@@ -1671,7 +1693,7 @@ class LOW_DL_Settings {
 
 			<h2 id="low-dl-docs-privacy"><?php echo esc_html__( 'Map and address privacy', 'low-dealer-locator' ); ?></h2>
 			<p><?php echo esc_html__( 'Each visitor\'s browser requests map tiles from the tile server on the Locator tab. The default server is tile.openstreetmap.org. The visitor\'s IP address and the map area are sent there.', 'low-dealer-locator' ); ?></p>
-			<p><?php echo esc_html__( 'Dealer addresses are sent to the geocoder when a dealer is saved. A visitor\'s typed address, a zip that is not in the bundled US zip table, and Use my location coordinates when that Locator option is checked, are sent from this server during a search. The default geocoder is nominatim.openstreetmap.org. Each request includes the site name, the site URL, and the contact email from the Geocoding tab. Those coordinates are not stored.', 'low-dealer-locator' ); ?></p>
+			<p><?php echo esc_html__( 'Dealer addresses are sent to the geocoder when a dealer is saved. A visitor\'s typed address, a zip that is not in the bundled US zip table, and Use my location coordinates when that Locator option is checked, are sent from this server during a search. The default geocoder is nominatim.openstreetmap.org. Each request includes the site name, the site URL, and the contact email from the Geocoding tab. Successful lookups are remembered on this server for 30 days so the same query is not sent again. They are not tied to a visitor.', 'low-dealer-locator' ); ?></p>
 			<p><?php echo esc_html__( 'The plugin does not set cookies. The public OpenStreetMap tile and Nominatim services are for light use. If you change the tile URL or geocoder URL, follow that provider\'s terms.', 'low-dealer-locator' ); ?></p>
 		</div>
 		<?php
@@ -1696,6 +1718,66 @@ class LOW_DL_Settings {
 		);
 
 		return $links;
+	}
+
+	/**
+	 * Notice after the dealer cache is cleared.
+	 *
+	 * @return void
+	 */
+	private function render_clear_cache_notice() {
+		$key = 'low_dl_cache_cleared_' . get_current_user_id();
+
+		if ( ! get_transient( $key ) ) {
+			return;
+		}
+
+		delete_transient( $key );
+		?>
+		<div class="notice notice-success is-dismissible">
+			<p><?php echo esc_html__( 'Dealer cache cleared. The next search and dealers request will rebuild the lists.', 'low-dealer-locator' ); ?></p>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Separate form that bumps low_dl_data_version.
+	 *
+	 * @return void
+	 */
+	private function render_clear_cache_form() {
+		?>
+		<div class="low-dl-clear-cache">
+			<h2><?php echo esc_html__( 'Dealer cache', 'low-dealer-locator' ); ?></h2>
+			<p><?php echo esc_html__( 'The public dealers list and search results are cached. Saving a dealer already refreshes that cache. Use this if a visitor still sees old results.', 'low-dealer-locator' ); ?></p>
+			<form action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" method="post">
+				<input type="hidden" name="action" value="<?php echo esc_attr( self::CLEAR_CACHE_ACTION ); ?>" />
+				<?php wp_nonce_field( self::CLEAR_CACHE_NONCE ); ?>
+				<?php submit_button( __( 'Clear dealer cache', 'low-dealer-locator' ), 'secondary', 'submit', false ); ?>
+			</form>
+		</div>
+		<?php
+	}
+
+	/**
+	 * Bump the dealer data version.
+	 *
+	 * @return void
+	 */
+	public function handle_clear_cache() {
+		if ( ! isset( $_POST['_wpnonce'] ) || ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ), self::CLEAR_CACHE_NONCE ) ) {
+			wp_die( esc_html__( 'The cache request could not be verified.', 'low-dealer-locator' ), '', array( 'response' => 403 ) );
+		}
+
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'Sorry, you are not allowed to clear the dealer cache.', 'low-dealer-locator' ), '', array( 'response' => 403 ) );
+		}
+
+		LOW_DL_REST::clear_cache();
+		set_transient( 'low_dl_cache_cleared_' . get_current_user_id(), 1, 60 );
+
+		wp_safe_redirect( $this->get_tab_url( 'general' ) );
+		exit;
 	}
 
 	/**

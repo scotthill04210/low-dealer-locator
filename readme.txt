@@ -3,7 +3,7 @@ Contributors: TODO_FILL_IN
 Tags: dealer locator, store locator, zip code, map, leaflet
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.3.23
+Stable tag: 0.3.24
 License: TODO_FILL_IN
 License URI: TODO_FILL_IN
 
@@ -336,7 +336,7 @@ A site snippet can change which dealers are returned. These hooks do not add Too
 
 `low_dl_query_args` receives the dealer `WP_Query` arguments and the context (`post_types`, `request`, `source`). It runs immediately before the query. Return an array. Any other return value is discarded.
 
-`low_dl_cache_key` receives the transient name, the context, and the final query arguments. The default name includes `low_dl_cache_version` and a hash of those arguments, so two filtered queries do not share a transient.
+`low_dl_cache_key` receives the transient name, the context, and the final query arguments. The default name includes `low_dl_data_version` and a hash of those arguments, so two filtered queries do not share a transient.
 
 `low_dl_dealers` receives the mapped dealer rows, the context, and the final query arguments. It runs before the list is cached. Return an array. Any other return value is discarded.
 
@@ -348,7 +348,7 @@ A site snippet can change which dealers are returned. These hooks do not add Too
         }
     );
 
-Saving, trashing, or deleting a dealer increments `low_dl_cache_version`. The next request builds a new list.
+Saving, trashing, or deleting a dealer increments `low_dl_data_version`. The next request builds a new list. Clear dealer cache on the General tab does the same.
 
 == Embed script ==
 
@@ -394,7 +394,29 @@ pass this URL through PHP:
         rewrite ^ /index.php last;
     }
 
+== Caching the REST API ==
+
+GET /wp-json/low-dealer-locator/v1/dealers and /v1/search are public and
+cacheable. They send Access-Control-Allow-Origin: * and Vary:
+Accept-Encoding so one cached copy works for every embed host. They do
+not include cookies, nonces, or per-user fields.
+
+On Cloudflare, add a Cache Rule so those URLs are eligible and origin
+headers are respected:
+
+    If URI Path starts with /wp-json/low-dealer-locator/
+    Then Eligible for cache
+    Origin Cache Control: On
+    Browser TTL: Respect origin
+
+Without that rule, Cloudflare often skips JSON. After a dealer import
+or Clear dealer cache, purge that path prefix if the edge still shows
+old results past s-maxage.
+
 == Changelog ==
+
+= 0.3.24 =
+* Dealers and search REST responses are cached. Search no longer sends no-store. Clear dealer cache on the General tab bumps the data version. Document the Cloudflare cache rule for /wp-json/low-dealer-locator/*.
 
 = 0.3.23 =
 * WordPress serves /embed.js with a one-hour cache and an ETag. Locator, Leaflet, and locator stylesheet URLs use the file’s modified time so browsers fetch a changed file. After a release, purge Cloudflare for /embed.js.
