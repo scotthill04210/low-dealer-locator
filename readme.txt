@@ -3,7 +3,7 @@ Contributors: TODO_FILL_IN
 Tags: dealer locator, store locator, zip code, map, leaflet
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.3.25
+Stable tag: 0.3.26
 License: TODO_FILL_IN
 License URI: TODO_FILL_IN
 
@@ -418,6 +418,9 @@ or Clear dealer cache, purge that path prefix if the edge still shows
 old results past s-maxage.
 
 == Changelog ==
+
+= 0.3.26 =
+* The sticky map leaves a 20px gap at the top of the viewport while it follows a long results list.
 
 = 0.3.25 =
 * Flush embed.js rewrite rules on init so a version bump does not take the site down. Document the Cloudflare rewrite from /embed.js to /index.php?low_dl_embed_js=1.

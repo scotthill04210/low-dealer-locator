@@ -81,6 +81,7 @@
 		var lastMapW = 0;
 		var lastMapH = 0;
 		var pageFrame = 0;
+		var stuckGap = 20;
 
 		function clamp(value, min, max) {
 			if (value < min) {
@@ -196,6 +197,11 @@
 			}
 
 			y = clamp(scrolled + offset - cache.mapNaturalTop, 0, cache.travel);
+
+			if (y > 0) {
+				y = clamp(y + stuckGap, 0, cache.travel);
+			}
+
 			mapEl.style.willChange = 'transform';
 			mapEl.style.transform = 'translateY(' + y + 'px)';
 		}
