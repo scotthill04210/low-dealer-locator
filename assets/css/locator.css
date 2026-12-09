@@ -284,21 +284,11 @@
 
 	.low-dl-locator .low-dl-map {
 		order: 0;
-	}
-
-	.low-dl-locator .low-dl-results {
-		max-height: var(--low-dl-map-height);
-		overflow-y: auto;
-	}
-
-	.low-dl-embedded .low-dl-locator .low-dl-results {
-		max-height: none;
-		overflow: visible;
+		align-self: start;
 	}
 
 	.low-dl-embedded .low-dl-locator .low-dl-map {
 		position: sticky;
 		top: 0;
-		align-self: start;
 	}
 }

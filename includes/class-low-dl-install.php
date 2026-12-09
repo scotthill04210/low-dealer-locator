@@ -31,6 +31,8 @@ class LOW_DL_Install {
 		require_once LOW_DL_PATH . 'includes/class-low-dl-centroid-table.php';
 		LOW_DL_Centroid_Table::load();
 
+		self::flush_embed_script_rewrite();
+
 		update_option( 'low_dl_db_version', LOW_DL_VERSION );
 	}
 
@@ -82,7 +84,21 @@ PRIMARY KEY  (zip)
 				wp_schedule_single_event( time() + 10, 'low_dl_load_centroids' );
 			}
 
+			self::flush_embed_script_rewrite();
+
 			update_option( 'low_dl_db_version', LOW_DL_VERSION );
 		}
+	}
+
+	/**
+	 * Register /embed.js and flush rewrite rules.
+	 *
+	 * @return void
+	 */
+	private static function flush_embed_script_rewrite() {
+		require_once LOW_DL_PATH . 'includes/class-low-dl-shortcode.php';
+
+		LOW_DL_Shortcode::register_embed_script_rewrite();
+		flush_rewrite_rules( false );
 	}
 }

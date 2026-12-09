@@ -70,15 +70,17 @@
 	}
 
 	function watchEmbedSticky(root, mapEl, leafletMap) {
-		if (window.parent === window || !root || !mapEl) {
+		if (!root || !mapEl) {
 			return;
 		}
 
+		var framed = window.parent !== window;
 		var body = root.querySelector('.low-dl-body');
 		var resultsEl = root.querySelector('.low-dl-results');
 		var cache = null;
 		var lastMapW = 0;
 		var lastMapH = 0;
+		var pageFrame = 0;
 
 		function clamp(value, min, max) {
 			if (value < min) {
@@ -112,6 +114,18 @@
 		function naturalTop() {
 			var top = 0;
 			var node = mapEl;
+			var prev;
+			var mapTop;
+			var rootTop;
+
+			if (!framed) {
+				prev = mapEl.style.transform;
+				mapEl.style.transform = 'none';
+				mapTop = mapEl.getBoundingClientRect().top;
+				rootTop = root.getBoundingClientRect().top;
+				mapEl.style.transform = prev;
+				return mapTop - rootTop;
+			}
 
 			while (node) {
 				top += node.offsetTop;
@@ -129,6 +143,43 @@
 				mapNaturalTop: naturalTop(),
 				travel: Math.max(0, bodyH - mapH)
 			};
+		}
+
+		function pageOffset() {
+			var offset = Number(root.getAttribute('data-sticky-offset')) || 0;
+			var bar;
+			var barH;
+
+			if (!isFinite(offset)) {
+				offset = 0;
+			}
+
+			bar = document.getElementById('wpadminbar');
+
+			if (bar) {
+				barH = bar.getBoundingClientRect().height;
+
+				if (isFinite(barH) && barH > 0) {
+					offset += barH;
+				}
+			}
+
+			return offset;
+		}
+
+		function pageScrolled() {
+			return Math.max(0, -root.getBoundingClientRect().top);
+		}
+
+		function schedulePage() {
+			if (pageFrame) {
+				return;
+			}
+
+			pageFrame = window.requestAnimationFrame(function () {
+				pageFrame = 0;
+				apply(pageScrolled(), pageOffset());
+			});
 		}
 
 		function apply(scrolled, offset) {
@@ -165,35 +216,45 @@
 			}
 		}
 
-		window.addEventListener('message', function (ev) {
-			var d = ev.data;
-			var scrolled;
-			var viewport;
-			var offset;
+		if (framed) {
+			window.addEventListener('message', function (ev) {
+				var d = ev.data;
+				var scrolled;
+				var viewport;
+				var offset;
 
-			if (ev.source !== window.parent) {
-				return;
-			}
+				if (ev.source !== window.parent) {
+					return;
+				}
 
-			if (!d || d.type !== 'low-dl-viewport') {
-				return;
-			}
+				if (!d || d.type !== 'low-dl-viewport') {
+					return;
+				}
 
-			scrolled = Number(d.scrolled);
-			viewport = Number(d.viewport);
-			offset = Number(d.offset);
+				scrolled = Number(d.scrolled);
+				viewport = Number(d.viewport);
+				offset = Number(d.offset);
 
-			if (!isFinite(scrolled) || !isFinite(viewport) || !isFinite(offset)) {
-				return;
-			}
+				if (!isFinite(scrolled) || !isFinite(viewport) || !isFinite(offset)) {
+					return;
+				}
 
-			apply(scrolled, offset);
-		});
+				apply(scrolled, offset);
+			});
+		} else if (root.getAttribute('data-sticky') !== '0') {
+			window.addEventListener('scroll', schedulePage, { passive: true });
+			window.addEventListener('resize', schedulePage, { passive: true });
+			schedulePage();
+		}
 
 		if (window.ResizeObserver) {
 			new window.ResizeObserver(function () {
 				cache = null;
 				onMapSize();
+
+				if (!framed && root.getAttribute('data-sticky') !== '0') {
+					schedulePage();
+				}
 			}).observe(root);
 		} else {
 			window.addEventListener('resize', function () {

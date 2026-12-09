@@ -3,7 +3,7 @@ Contributors: TODO_FILL_IN
 Tags: dealer locator, store locator, zip code, map, leaflet
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.3.21
+Stable tag: 0.3.23
 License: TODO_FILL_IN
 License URI: TODO_FILL_IN
 
@@ -187,6 +187,10 @@ the dealer has none. `service_states` is a list of USPS abbreviations.
 
 `[low_dealer_locator height="600" zoom="10"]`
 
+`[low_dealer_locator sticky_offset="80"]`
+
+`[low_dealer_locator sticky="0"]`
+
 `[low_dealer_service_area]`
 
 `[low_dealer_service_area id="123"]`
@@ -194,7 +198,10 @@ the dealer has none. `service_states` is a list of USPS abbreviations.
 `height` is the map height in pixels, from 200 to 1200. `zoom` is the default
 zoom, from 1 to 18. Leave either one out, or pass a value outside that range,
 and the locator uses the map height and default zoom from the Locator tab.
-The Dealer Locator block and widget accept the same two values.
+The Dealer Locator block and widget accept the same two values. On a wide
+screen the results list can grow with the page, and the map stays in view
+while that list scrolls. `sticky_offset` is extra space in pixels under a
+fixed header (0 to 400). `sticky="0"` keeps the map in place.
 
 The Embed tab under Settings > Dealer Locator has code to paste on another
 website. A static script on this site adds the locator. That page shows only
@@ -350,11 +357,11 @@ Paste this on another website:
     <div class="low-dl-embed" style="width:100%;min-height:560px"></div>
     <script async src="https://alliance360.southeastpropane.org/embed.js"></script>
 
-That file is a static script. It is public, does not need a login, and is not
-built by WordPress. Cache-Control is public, max-age=3600,
-stale-while-revalidate=86400. The URL stays embed.js. Keep that file backward
-compatible. A breaking change is published as embed.v2.js, and embed.js is
-left alone.
+WordPress serves that URL from assets/embed.js. It is public, does not need
+a login, and keeps the same address. Cache-Control is public, max-age=3600,
+stale-while-revalidate=86400, with an ETag so browsers can 304. Keep the
+file backward compatible. A breaking change is published as embed.v2.js,
+and embed.js is left alone.
 
 On a two-column embed (720px and up), the host page tells the iframe how far
 the frame has scrolled so the map can stay in view next to a long results
@@ -366,7 +373,34 @@ header height in pixels:
 
 Set data-sticky="0" on that div to keep the map in place.
 
+== Updating the embed ==
+
+Third-party sites load /embed.js and cannot add a cache-busting query
+string, so that file must not use a year-long Cache-Control. WordPress
+serves it with a one-hour TTL (and stale-while-revalidate of a day) so
+hosts pick up loader changes without recopying the snippet. After a
+release, purge Cloudflare for /embed.js so the edge does not keep an
+older copy.
+
+If /embed.js still arrives with max-age=315360000, something in front of
+WordPress is serving a static file. Remove any Cloudflare URL Rewrite
+that maps /embed.js to
+wp-content/plugins/low-dealer-locator/assets/embed.js. If a file named
+embed.js exists in the public web root, rename or delete it so nginx
+cannot serve it before WordPress. If nginx sets a long max-age on *.js,
+pass this URL through PHP:
+
+    location = /embed.js {
+        rewrite ^ /index.php last;
+    }
+
 == Changelog ==
+
+= 0.3.23 =
+* WordPress serves /embed.js with a one-hour cache and an ETag. Locator, Leaflet, and locator stylesheet URLs use the file’s modified time so browsers fetch a changed file. After a release, purge Cloudflare for /embed.js.
+
+= 0.3.22 =
+* The shortcode locator grows with a long results list and keeps the map in view while the page scrolls, matching the embed. Use sticky_offset for a fixed header, or sticky="0" to turn that off.
 
 = 0.3.21 =
 * The embedded map stays in view while the host page scrolls a long results list. Add data-sticky-offset for a fixed header, or data-sticky="0" to turn that off.

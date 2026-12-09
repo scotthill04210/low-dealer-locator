@@ -26,7 +26,10 @@ class LOW_DL_Shortcode {
 	 */
 	public function __construct() {
 		add_action( 'init', array( __CLASS__, 'register_shortcode' ) );
+		add_action( 'init', array( __CLASS__, 'register_embed_script_rewrite' ) );
+		add_filter( 'query_vars', array( __CLASS__, 'embed_script_query_vars' ) );
 		add_action( 'wp_enqueue_scripts', array( __CLASS__, 'register_assets' ) );
+		add_action( 'template_redirect', array( __CLASS__, 'render_embed_script' ), 0 );
 		add_action( 'template_redirect', array( __CLASS__, 'render_embed_request' ) );
 	}
 
@@ -40,6 +43,31 @@ class LOW_DL_Shortcode {
 	}
 
 	/**
+	 * Pretty URL for the public embed loader.
+	 *
+	 * @return void
+	 */
+	public static function register_embed_script_rewrite() {
+		add_rewrite_rule( '^embed\.js$', 'index.php?low_dl_embed_js=1', 'top' );
+	}
+
+	/**
+	 * Query var for the embed loader rewrite.
+	 *
+	 * @param array $vars Public query vars.
+	 * @return array
+	 */
+	public static function embed_script_query_vars( $vars ) {
+		if ( ! is_array( $vars ) ) {
+			$vars = array();
+		}
+
+		$vars[] = 'low_dl_embed_js';
+
+		return $vars;
+	}
+
+	/**
 	 * Register Leaflet and the locator assets. Does not enqueue them.
 	 *
 	 * @return void
@@ -49,14 +77,14 @@ class LOW_DL_Shortcode {
 			'low-dl-leaflet',
 			LOW_DL_URL . 'assets/vendor/leaflet/leaflet.css',
 			array(),
-			LOW_DL_VERSION
+			self::asset_ver( 'assets/vendor/leaflet/leaflet.css' )
 		);
 
 		wp_register_script(
 			'low-dl-leaflet',
 			LOW_DL_URL . 'assets/vendor/leaflet/leaflet.js',
 			array(),
-			LOW_DL_VERSION,
+			self::asset_ver( 'assets/vendor/leaflet/leaflet.js' ),
 			true
 		);
 
@@ -64,16 +92,36 @@ class LOW_DL_Shortcode {
 			'low-dl-locator',
 			LOW_DL_URL . 'assets/css/locator.css',
 			array( 'low-dl-leaflet' ),
-			LOW_DL_VERSION
+			self::asset_ver( 'assets/css/locator.css' )
 		);
 
 		wp_register_script(
 			'low-dl-locator',
 			LOW_DL_URL . 'assets/js/locator.js',
 			array( 'low-dl-leaflet' ),
-			LOW_DL_VERSION,
+			self::asset_ver( 'assets/js/locator.js' ),
 			true
 		);
+	}
+
+	/**
+	 * Cache-busting version for a plugin file. filemtime when the file is readable.
+	 *
+	 * @param string $relative Path under the plugin directory.
+	 * @return string
+	 */
+	public static function asset_ver( $relative ) {
+		$path = LOW_DL_PATH . ltrim( str_replace( '\\', '/', (string) $relative ), '/' );
+
+		if ( is_readable( $path ) ) {
+			$mtime = filemtime( $path );
+
+			if ( $mtime ) {
+				return (string) $mtime;
+			}
+		}
+
+		return LOW_DL_VERSION;
 	}
 
 	/**
@@ -103,8 +151,10 @@ class LOW_DL_Shortcode {
 
 		$atts = shortcode_atts(
 			array(
-				'height' => '',
-				'zoom'   => '',
+				'height'        => '',
+				'zoom'          => '',
+				'sticky'        => '',
+				'sticky_offset' => '',
 			),
 			$atts,
 			'low_dealer_locator'
@@ -152,6 +202,16 @@ class LOW_DL_Shortcode {
 
 		$html  = '<div id="' . esc_attr( $id ) . '" class="low-dl-locator"';
 		$html .= ' style="' . esc_attr( $style ) . '"';
+
+		if ( '0' === (string) $atts['sticky'] ) {
+			$html .= ' data-sticky="0"';
+		}
+
+		$sticky_offset = self::sticky_offset_attr( $atts['sticky_offset'] );
+
+		if ( null !== $sticky_offset ) {
+			$html .= ' data-sticky-offset="' . esc_attr( (string) $sticky_offset ) . '"';
+		}
 		$html .= ' data-search-url="' . esc_url( rest_url( LOW_DL_REST::NAMESPACE . '/search' ) ) . '"';
 		$html .= ' data-dealers-url="' . esc_url( rest_url( LOW_DL_REST::NAMESPACE . '/dealers' ) ) . '"';
 		$html .= ' data-zoom="' . esc_attr( (string) (int) $zoom ) . '"';
@@ -209,12 +269,113 @@ class LOW_DL_Shortcode {
 	}
 
 	/**
-	 * Public address of the static embed loader.
+	 * Public address of the embed loader WordPress serves at /embed.js.
 	 *
 	 * @return string
 	 */
 	public static function embed_script_url() {
 		return home_url( '/embed.js' );
+	}
+
+	/**
+	 * Whether this request is for the public embed loader.
+	 *
+	 * @return bool
+	 */
+	public static function is_embed_script_request() {
+		$flag = get_query_var( 'low_dl_embed_js' );
+
+		if ( is_scalar( $flag ) && '1' === (string) $flag ) {
+			return true;
+		}
+
+		$uri  = isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- public path check, not a form action.
+		$path = is_string( $uri ) ? wp_parse_url( $uri, PHP_URL_PATH ) : '';
+
+		if ( ! is_string( $path ) || '' === $path ) {
+			return false;
+		}
+
+		return (bool) preg_match( '#/embed\.js$#', untrailingslashit( $path ) );
+	}
+
+	/**
+	 * Output assets/embed.js at /embed.js with a short public cache.
+	 *
+	 * @return void
+	 */
+	public static function render_embed_script() {
+		if ( is_admin() || wp_doing_ajax() || wp_doing_cron() ) {
+			return;
+		}
+
+		if ( ! self::is_embed_script_request() ) {
+			return;
+		}
+
+		$file = LOW_DL_PATH . 'assets/embed.js';
+
+		if ( ! is_readable( $file ) ) {
+			status_header( 404 );
+			exit;
+		}
+
+		$mtime = filemtime( $file );
+		$size  = filesize( $file );
+		$hash  = hash_file( 'sha256', $file );
+
+		if ( false === $mtime || false === $size || ! is_string( $hash ) || '' === $hash ) {
+			status_header( 500 );
+			exit;
+		}
+
+		$etag     = '"' . hash( 'sha256', (string) $mtime . ':' . (string) $size . ':' . $hash ) . '"';
+		$incoming = isset( $_SERVER['HTTP_IF_NONE_MATCH'] ) ? trim( (string) wp_unslash( $_SERVER['HTTP_IF_NONE_MATCH'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- ETag compare, not a form action.
+
+		header_remove( 'X-Frame-Options' );
+		header( 'Content-Type: application/javascript; charset=utf-8' );
+		header( 'Cache-Control: public, max-age=3600, stale-while-revalidate=86400' );
+		header( 'ETag: ' . $etag );
+		header( 'X-Robots-Tag: noindex' );
+
+		if ( self::etag_matches( $incoming, $etag ) ) {
+			status_header( 304 );
+			exit;
+		}
+
+		readfile( $file ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- public plugin file, not user-uploaded.
+		exit;
+	}
+
+	/**
+	 * Whether If-None-Match includes this ETag.
+	 *
+	 * @param string $incoming If-None-Match header.
+	 * @param string $etag     Quoted ETag.
+	 * @return bool
+	 */
+	private static function etag_matches( $incoming, $etag ) {
+		if ( '' === $incoming ) {
+			return false;
+		}
+
+		if ( '*' === $incoming ) {
+			return true;
+		}
+
+		$parts = array_map( 'trim', explode( ',', $incoming ) );
+
+		foreach ( $parts as $part ) {
+			if ( 0 === strpos( $part, 'W/' ) ) {
+				$part = trim( substr( $part, 2 ) );
+			}
+
+			if ( $part === $etag ) {
+				return true;
+			}
+		}
+
+		return false;
 	}
 
 	/**
@@ -342,6 +503,32 @@ class LOW_DL_Shortcode {
 		}
 
 		return $zoom;
+	}
+
+	/**
+	 * Shortcode sticky_offset when it is 0 to 400 pixels.
+	 *
+	 * @param mixed $value Attribute value.
+	 * @return int|null
+	 */
+	private static function sticky_offset_attr( $value ) {
+		if ( ! is_scalar( $value ) ) {
+			return null;
+		}
+
+		$value = trim( (string) $value );
+
+		if ( ! preg_match( '/^\d+$/', $value ) ) {
+			return null;
+		}
+
+		$offset = (int) $value;
+
+		if ( $offset < 0 || $offset > 400 ) {
+			return null;
+		}
+
+		return $offset;
 	}
 
 	/**

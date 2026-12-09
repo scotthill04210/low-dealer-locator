@@ -1442,7 +1442,7 @@ class LOW_DL_Settings {
 			<p>
 				<button type="button" class="button" id="low-dl-embed-copy" data-copied="<?php echo esc_attr__( 'Copied', 'low-dealer-locator' ); ?>"><?php echo esc_html__( 'Copy embed code', 'low-dealer-locator' ); ?></button>
 			</p>
-			<p class="description"><?php echo esc_html__( 'Paste this on the other website. The script is a static file on this site. The frame starts at a height based on the page width, then matches the locator after it loads. Use my location works when the other site is https and the browser allows location.', 'low-dealer-locator' ); ?></p>
+			<p class="description"><?php echo esc_html__( 'Paste this on the other website. WordPress serves /embed.js with a one-hour cache so third-party sites pick up updates. The frame starts at a height based on the page width, then matches the locator after it loads. Use my location works when the other site is https and the browser allows location. After a plugin release, purge Cloudflare for /embed.js.', 'low-dealer-locator' ); ?></p>
 			<p>
 				<a href="<?php echo esc_url( LOW_DL_Shortcode::embed_script_url() ); ?>"><?php echo esc_html__( 'Open the embed script', 'low-dealer-locator' ); ?></a>
 				<span aria-hidden="true"> · </span>
@@ -1618,8 +1618,10 @@ class LOW_DL_Settings {
 			<ul>
 				<li><code>[low_dealer_locator]</code></li>
 				<li><code>[low_dealer_locator height="600" zoom="10"]</code></li>
+				<li><code>[low_dealer_locator sticky_offset="80"]</code></li>
+				<li><code>[low_dealer_locator sticky="0"]</code></li>
 			</ul>
-			<p><?php echo esc_html__( 'Height is 200 to 1200 pixels. Zoom is 1 to 18. A missing or out-of-range value uses the Locator tab. The Dealer Locator block and the Dealer Locator widget accept the same height and zoom. Leave them blank to use the Locator tab.', 'low-dealer-locator' ); ?></p>
+			<p><?php echo esc_html__( 'Height is 200 to 1200 pixels. Zoom is 1 to 18. A missing or out-of-range value uses the Locator tab. The Dealer Locator block and the Dealer Locator widget accept the same height and zoom. Leave them blank to use the Locator tab. On a wide screen the results list can grow with the page, and the map stays in view while that list scrolls. sticky_offset is extra space in pixels under a fixed header (0 to 400). sticky="0" keeps the map in place.', 'low-dealer-locator' ); ?></p>
 			<p>
 				<?php
 				echo wp_kses(
