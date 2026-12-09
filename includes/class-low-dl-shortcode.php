@@ -48,6 +48,12 @@ class LOW_DL_Shortcode {
 	 * @return void
 	 */
 	public static function register_embed_script_rewrite() {
+		global $wp_rewrite;
+
+		if ( ! $wp_rewrite instanceof WP_Rewrite ) {
+			return;
+		}
+
 		add_rewrite_rule( '^embed\.js$', 'index.php?low_dl_embed_js=1', 'top' );
 	}
 

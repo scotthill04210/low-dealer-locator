@@ -96,6 +96,12 @@ PRIMARY KEY  (zip)
 	 * @return void
 	 */
 	private static function flush_embed_script_rewrite() {
+		global $wp_rewrite;
+
+		if ( ! $wp_rewrite instanceof WP_Rewrite ) {
+			return;
+		}
+
 		require_once LOW_DL_PATH . 'includes/class-low-dl-shortcode.php';
 
 		LOW_DL_Shortcode::register_embed_script_rewrite();

@@ -3,7 +3,7 @@ Contributors: TODO_FILL_IN
 Tags: dealer locator, store locator, zip code, map, leaflet
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.3.24
+Stable tag: 0.3.25
 License: TODO_FILL_IN
 License URI: TODO_FILL_IN
 
@@ -382,13 +382,17 @@ hosts pick up loader changes without recopying the snippet. After a
 release, purge Cloudflare for /embed.js so the edge does not keep an
 older copy.
 
-If /embed.js still arrives with max-age=315360000, something in front of
-WordPress is serving a static file. Remove any Cloudflare URL Rewrite
-that maps /embed.js to
-wp-content/plugins/low-dealer-locator/assets/embed.js. If a file named
-embed.js exists in the public web root, rename or delete it so nginx
-cannot serve it before WordPress. If nginx sets a long max-age on *.js,
-pass this URL through PHP:
+nginx on this host answers missing .js files with 404 and never asks
+WordPress. Do not rewrite /embed.js to
+wp-content/plugins/low-dealer-locator/assets/embed.js: that static file
+is cached for ten years. Use a Cloudflare URL Rewrite that sends the
+pretty address to PHP:
+
+    If URI Path equals /embed.js
+    Then Rewrite to /index.php?low_dl_embed_js=1
+
+Then purge /embed.js. After that, WordPress serves the loader with a
+one-hour cache. If nginx can be edited instead:
 
     location = /embed.js {
         rewrite ^ /index.php last;
@@ -414,6 +418,9 @@ or Clear dealer cache, purge that path prefix if the edge still shows
 old results past s-maxage.
 
 == Changelog ==
+
+= 0.3.25 =
+* Flush embed.js rewrite rules on init so a version bump does not take the site down. Document the Cloudflare rewrite from /embed.js to /index.php?low_dl_embed_js=1.
 
 = 0.3.24 =
 * Dealers and search REST responses are cached. Search no longer sends no-store. Clear dealer cache on the General tab bumps the data version. Document the Cloudflare cache rule for /wp-json/low-dealer-locator/*.

@@ -1454,7 +1454,7 @@ class LOW_DL_Settings {
 			<p>
 				<button type="button" class="button" id="low-dl-embed-copy" data-copied="<?php echo esc_attr__( 'Copied', 'low-dealer-locator' ); ?>"><?php echo esc_html__( 'Copy embed code', 'low-dealer-locator' ); ?></button>
 			</p>
-			<p class="description"><?php echo esc_html__( 'Paste this on the other website. WordPress serves /embed.js with a one-hour cache so third-party sites pick up updates. The frame starts at a height based on the page width, then matches the locator after it loads. Use my location works when the other site is https and the browser allows location. After a plugin release, purge Cloudflare for /embed.js.', 'low-dealer-locator' ); ?></p>
+			<p class="description"><?php echo esc_html__( 'Paste this on the other website. WordPress serves /embed.js with a one-hour cache so third-party sites pick up updates. The frame starts at a height based on the page width, then matches the locator after it loads. Use my location works when the other site is https and the browser allows location. Cloudflare must rewrite /embed.js to /index.php?low_dl_embed_js=1, not to the file under wp-content/plugins. After a plugin release, purge Cloudflare for /embed.js.', 'low-dealer-locator' ); ?></p>
 			<p>
 				<a href="<?php echo esc_url( LOW_DL_Shortcode::embed_script_url() ); ?>"><?php echo esc_html__( 'Open the embed script', 'low-dealer-locator' ); ?></a>
 				<span aria-hidden="true"> · </span>

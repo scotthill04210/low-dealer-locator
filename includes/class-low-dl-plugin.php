@@ -56,8 +56,7 @@ class LOW_DL_Plugin {
 		new LOW_DL_Updater();
 
 		add_action( 'low_dl_load_centroids', array( 'LOW_DL_Centroid_Table', 'load' ) );
-
-		LOW_DL_Install::maybe_upgrade();
+		add_action( 'init', array( 'LOW_DL_Install', 'maybe_upgrade' ), 0 );
 	}
 
 	/**
