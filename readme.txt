@@ -3,7 +3,7 @@ Contributors: TODO_FILL_IN
 Tags: dealer locator, store locator, zip code, map, leaflet
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.3.20
+Stable tag: 0.3.21
 License: TODO_FILL_IN
 License URI: TODO_FILL_IN
 
@@ -356,7 +356,20 @@ stale-while-revalidate=86400. The URL stays embed.js. Keep that file backward
 compatible. A breaking change is published as embed.v2.js, and embed.js is
 left alone.
 
+On a two-column embed (720px and up), the host page tells the iframe how far
+the frame has scrolled so the map can stay in view next to a long results
+list. If the host site has a fixed header, set data-sticky-offset to that
+header height in pixels:
+
+    <div class="low-dl-embed" data-sticky-offset="60" style="width:100%;min-height:560px"></div>
+    <script async src="https://alliance360.southeastpropane.org/embed.js"></script>
+
+Set data-sticky="0" on that div to keep the map in place.
+
 == Changelog ==
+
+= 0.3.21 =
+* The embedded map stays in view while the host page scrolls a long results list. Add data-sticky-offset for a fixed header, or data-sticky="0" to turn that off.
 
 = 0.3.20 =
 * The embed locator lets the results list grow the frame. The shortcode still scrolls a capped list. The embed map stays in view in the two-column layout.

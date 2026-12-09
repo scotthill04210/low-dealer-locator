@@ -69,6 +69,140 @@
 		window.addEventListener('load', send);
 	}
 
+	function watchEmbedSticky(root, mapEl, leafletMap) {
+		if (window.parent === window || !root || !mapEl) {
+			return;
+		}
+
+		var body = root.querySelector('.low-dl-body');
+		var resultsEl = root.querySelector('.low-dl-results');
+		var cache = null;
+		var lastMapW = 0;
+		var lastMapH = 0;
+
+		function clamp(value, min, max) {
+			if (value < min) {
+				return min;
+			}
+
+			if (value > max) {
+				return max;
+			}
+
+			return value;
+		}
+
+		function resetMap() {
+			mapEl.style.transform = '';
+			mapEl.style.willChange = '';
+		}
+
+		function hasResultsContent() {
+			var list;
+
+			if (!resultsEl) {
+				return false;
+			}
+
+			list = resultsEl.querySelector('ul');
+
+			return !!(list && list.children.length);
+		}
+
+		function naturalTop() {
+			var top = 0;
+			var node = mapEl;
+
+			while (node) {
+				top += node.offsetTop;
+				node = node.offsetParent;
+			}
+
+			return top;
+		}
+
+		function measure() {
+			var mapH = mapEl.offsetHeight;
+			var bodyH = body ? body.offsetHeight : 0;
+
+			return {
+				mapNaturalTop: naturalTop(),
+				travel: Math.max(0, bodyH - mapH)
+			};
+		}
+
+		function apply(scrolled, offset) {
+			var y;
+
+			if (window.innerWidth < 720 || !hasResultsContent()) {
+				cache = null;
+				resetMap();
+				return;
+			}
+
+			if (!cache) {
+				cache = measure();
+			}
+
+			y = clamp(scrolled + offset - cache.mapNaturalTop, 0, cache.travel);
+			mapEl.style.willChange = 'transform';
+			mapEl.style.transform = 'translateY(' + y + 'px)';
+		}
+
+		function onMapSize() {
+			var w = mapEl.offsetWidth;
+			var h = mapEl.offsetHeight;
+
+			if (w === lastMapW && h === lastMapH) {
+				return;
+			}
+
+			lastMapW = w;
+			lastMapH = h;
+
+			if (leafletMap && leafletMap.invalidateSize) {
+				leafletMap.invalidateSize();
+			}
+		}
+
+		window.addEventListener('message', function (ev) {
+			var d = ev.data;
+			var scrolled;
+			var viewport;
+			var offset;
+
+			if (ev.source !== window.parent) {
+				return;
+			}
+
+			if (!d || d.type !== 'low-dl-viewport') {
+				return;
+			}
+
+			scrolled = Number(d.scrolled);
+			viewport = Number(d.viewport);
+			offset = Number(d.offset);
+
+			if (!isFinite(scrolled) || !isFinite(viewport) || !isFinite(offset)) {
+				return;
+			}
+
+			apply(scrolled, offset);
+		});
+
+		if (window.ResizeObserver) {
+			new window.ResizeObserver(function () {
+				cache = null;
+				onMapSize();
+			}).observe(root);
+		} else {
+			window.addEventListener('resize', function () {
+				cache = null;
+				onMapSize();
+			});
+		}
+	}
+
 	function boot() {
 		var nodes = document.querySelectorAll('.low-dl-locator');
 		var index;
@@ -182,6 +316,7 @@
 		var locationQuery = '';
 
 		map.invalidateSize();
+		watchEmbedSticky(root, mapEl, map);
 		watchEmbedHeight(root);
 
 		loadDealers();
