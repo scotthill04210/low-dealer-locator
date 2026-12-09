@@ -15,6 +15,16 @@ if ( ! defined( 'ABSPATH' ) ) {
 class LOW_DL_Install {
 
 	/**
+	 * Database table layout. Bump only when create_tables() changes.
+	 */
+	const SCHEMA_VERSION = 1;
+
+	/**
+	 * Option storing SCHEMA_VERSION.
+	 */
+	const SCHEMA_OPTION = 'low_dl_schema_version';
+
+	/**
 	 * Add default settings, create tables, and record the schema version.
 	 *
 	 * @return void
@@ -27,11 +37,12 @@ class LOW_DL_Install {
 		}
 
 		self::create_tables();
+		update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION, true );
 
 		require_once LOW_DL_PATH . 'includes/class-low-dl-centroid-table.php';
 		LOW_DL_Centroid_Table::load();
 
-		self::flush_embed_script_rewrite();
+		self::ensure_embed_script_rewrite( true );
 
 		update_option( 'low_dl_db_version', LOW_DL_VERSION );
 	}
@@ -77,25 +88,32 @@ PRIMARY KEY  (zip)
 	 * @return void
 	 */
 	public static function maybe_upgrade() {
-		if ( get_option( 'low_dl_db_version' ) !== LOW_DL_VERSION ) {
-			self::create_tables();
-
-			if ( empty( get_option( 'low_dl_centroids_loaded' ) ) && ! wp_next_scheduled( 'low_dl_load_centroids' ) ) {
-				wp_schedule_single_event( time() + 10, 'low_dl_load_centroids' );
-			}
-
-			self::flush_embed_script_rewrite();
-
-			update_option( 'low_dl_db_version', LOW_DL_VERSION );
+		if ( get_option( 'low_dl_db_version' ) === LOW_DL_VERSION ) {
+			return;
 		}
+
+		$schema = get_option( self::SCHEMA_OPTION, 0 );
+
+		if ( (int) $schema !== self::SCHEMA_VERSION ) {
+			self::create_tables();
+			update_option( self::SCHEMA_OPTION, self::SCHEMA_VERSION, true );
+		}
+
+		if ( empty( get_option( 'low_dl_centroids_loaded' ) ) && ! wp_next_scheduled( 'low_dl_load_centroids' ) ) {
+			wp_schedule_single_event( time() + 10, 'low_dl_load_centroids' );
+		}
+
+		self::ensure_embed_script_rewrite( false );
+		update_option( 'low_dl_db_version', LOW_DL_VERSION );
 	}
 
 	/**
-	 * Register /embed.js and flush rewrite rules.
+	 * Register /embed.js. Flush permalinks only when that rule is missing, or on activate.
 	 *
+	 * @param bool $force_flush Always rewrite the stored rules.
 	 * @return void
 	 */
-	private static function flush_embed_script_rewrite() {
+	private static function ensure_embed_script_rewrite( $force_flush ) {
 		global $wp_rewrite;
 
 		if ( ! $wp_rewrite instanceof WP_Rewrite ) {
@@ -105,6 +123,15 @@ PRIMARY KEY  (zip)
 		require_once LOW_DL_PATH . 'includes/class-low-dl-shortcode.php';
 
 		LOW_DL_Shortcode::register_embed_script_rewrite();
+
+		if ( ! $force_flush ) {
+			$rules = get_option( 'rewrite_rules' );
+
+			if ( is_array( $rules ) && ( isset( $rules['^embed\.js$'] ) || isset( $rules['embed\.js$'] ) ) ) {
+				return;
+			}
+		}
+
 		flush_rewrite_rules( false );
 	}
 }
