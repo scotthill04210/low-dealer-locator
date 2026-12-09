@@ -3,7 +3,7 @@ Contributors: TODO_FILL_IN
 Tags: dealer locator, store locator, zip code, map, leaflet
 Requires at least: 6.0
 Requires PHP: 7.4
-Stable tag: 0.3.19
+Stable tag: 0.3.20
 License: TODO_FILL_IN
 License URI: TODO_FILL_IN
 
@@ -357,6 +357,9 @@ compatible. A breaking change is published as embed.v2.js, and embed.js is
 left alone.
 
 == Changelog ==
+
+= 0.3.20 =
+* The embed locator lets the results list grow the frame. The shortcode still scrolls a capped list. The embed map stays in view in the two-column layout.
 
 = 0.3.19 =
 * Copy coordinates from Physical Location reads the same latitude and longitude Toolset shows in the editor.

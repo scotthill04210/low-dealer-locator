@@ -262,7 +262,7 @@ class LOW_DL_Shortcode {
 		}
 
 		echo '<!DOCTYPE html>';
-		echo '<html lang="' . esc_attr( $language ) . '">';
+		echo '<html class="low-dl-embedded" lang="' . esc_attr( $language ) . '">';
 		echo '<head>';
 		echo '<meta charset="' . esc_attr( get_bloginfo( 'charset' ) ) . '" />';
 		echo '<meta name="viewport" content="width=device-width, initial-scale=1" />';
